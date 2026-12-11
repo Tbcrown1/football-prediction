@@ -6,7 +6,7 @@ import logging
 
 from app.forecast_archive import forecast_id, initialize_archive, save_forecast_snapshots
 from app.forecasting import forecast_fixture
-from app.data_quality import select_unique_upcoming
+from app.data_quality import select_unique_upcoming, unique_completed_history
 from app.storage import connect, initialize, load_matches
 
 logger = logging.getLogger("football-forecast-generation")
@@ -20,10 +20,13 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
         initialize(connection)
         initialize_archive(connection)
         matches = load_matches(connection)
-        history = [
+        raw_completed_history = [
             row for row in matches
             if row.get("home_goals") is not None and row.get("away_goals") is not None
         ]
+        history = unique_completed_history(raw_completed_history)
+        history_records_excluded = len(raw_completed_history) - len(history)
+        target_count = max(0, min(limit, 10))
         upcoming, data_quality = select_unique_upcoming(
             matches, forecast_date=forecast_date
         )
@@ -31,6 +34,8 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
         records = []
         skipped = []
         for fixture in upcoming:
+            if len(records) >= target_count:
+                break
             forecast = forecast_fixture(fixture, history)
             if forecast is None:
                 skipped.append({
@@ -53,14 +58,13 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
                 "publication_status": "candidate",
                 "forecast": forecast,
             })
-            if len(records) >= max(1, min(limit, 10)):
-                break
 
         inserted = save_forecast_snapshots(connection, records)
         return {
             "forecast_date": forecast_date,
             "upcoming_fixtures_found": len(upcoming),
             "data_quality": data_quality,
+            "historical_records_excluded_from_training": history_records_excluded,
             "candidate_forecasts_generated": len(records),
             "new_snapshots_inserted": inserted,
             "skipped_for_insufficient_history": skipped,
