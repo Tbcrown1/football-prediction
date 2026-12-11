@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, CalendarDays, ShieldCheck, Target, TrendingUp } from "lucide-react";
-import { getForecasts, getSystemStatus } from "./api";
-import type { DataHealth, Forecast, ModelStatus } from "./types";
+import { getForecasts, getForecastPerformance, getSystemStatus } from "./api";
+import type { DataHealth, Forecast, ForecastPerformance, ModelStatus } from "./types";
 
 function pct(value: number) { return `${(value * 100).toFixed(1)}%`; }
+function metric(value: number | null | undefined) { return value == null ? "—" : value.toFixed(3); }
 
 export default function App() {
   const [items, setItems] = useState<Forecast[]>([]);
@@ -11,13 +12,15 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [dataHealth, setDataHealth] = useState<DataHealth | null>(null);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [performance, setPerformance] = useState<ForecastPerformance | null>(null);
 
   useEffect(() => {
-    Promise.all([getForecasts(), getSystemStatus()])
-      .then(([forecasts, status]) => {
+    Promise.all([getForecasts(), getSystemStatus(), getForecastPerformance()])
+      .then(([forecasts, status, report]) => {
         setItems(forecasts);
         setDataHealth(status.dataHealth);
         setModelStatus(status.modelStatus);
+        setPerformance(report);
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
@@ -62,6 +65,26 @@ export default function App() {
       </article>)}
     </section>
 
+    <section className="section-head" id="performance">
+      <div><div className="eyebrow">TRANSPARENT TRACK RECORD</div><h2>Archived forecast performance</h2><p>Scores are calculated only after archived forecasts have matching final results. They are not claims of future accuracy.</p></div>
+    </section>
+    {!performance?.evaluated && <div className="empty"><BarChart3 size={26}/><h3>Performance evidence not available yet</h3><p>{performance?.reason ?? "No settled candidate forecasts have been evaluated. The system will show results when factual final scores are available."}</p></div>}
+    {performance?.evaluated && <>
+      <div className="system-strip">
+        <div><span>SETTLED SNAPSHOTS</span><strong>{performance.settled_forecast_count ?? 0}</strong><small>archived forecasts with final results</small></div>
+        <div><span>FOUR-MODEL MATCHED SAMPLE</span><strong>{performance.matched_sample?.evaluated_forecast_count ?? 0}</strong><small>fixtures containing all valid model probabilities</small></div>
+        <div><span>MODEL PUBLISHING</span><strong>Disabled</strong><small>evaluation does not authorize publishing</small></div>
+      </div>
+      <div className="performance-table">
+        <table>
+          <thead><tr><th>MODEL</th><th>FIXTURES</th><th>BRIER ↓</th><th>LOG LOSS ↓</th><th>OUTCOME ACC.</th><th>EXACT SCORE</th></tr></thead>
+          <tbody>{Object.entries(performance.matched_sample?.models ?? {}).map(([name, model]) => <tr key={name}>
+            <td>{name.replace("_", " ")}</td><td>{model.evaluated_matches}</td><td>{metric(model.brier_score)}</td><td>{metric(model.log_loss)}</td><td>{model.outcome_accuracy == null ? "—" : pct(model.outcome_accuracy)}</td><td>{model.exact_score_hit_rate == null ? "N/A" : pct(model.exact_score_hit_rate)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <p className="notice">{performance.sample_size_warning ?? "Small samples should not be treated as proof of model superiority."}</p>
+    </>}
     <section className="metrics" id="method">
       <div><BarChart3/><span>MODEL CANDIDATES</span><strong>Poisson · Dixon–Coles · Elo · ML</strong><small>Compared independently; no arbitrary blend</small></div>
       <div><TrendingUp/><span>PERFORMANCE</span><strong>{modelStatus?.evaluated ? "Evaluation recorded" : "Awaiting evaluation"}</strong><small>No unverified accuracy claims</small></div>
