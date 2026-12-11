@@ -66,6 +66,9 @@ class ForecastArchiveTests(unittest.TestCase):
         record["forecast"]["elo"] = {
             "home_win": 0.55, "draw": 0.25, "away_win": 0.2,
         }
+        record["forecast"]["ml_logistic"] = {
+            "home_win": 0.52, "draw": 0.28, "away_win": 0.2,
+        }
         save_forecast_snapshots(self.connection, [record])
         match = {
             "match_id": "fixture-1", "competition": "Test League", "season": "2026",
@@ -86,6 +89,7 @@ class ForecastArchiveTests(unittest.TestCase):
         )
         self.assertEqual(report["models"]["dixon_coles"]["exact_score_hits"], 1)
         self.assertEqual(report["models"]["elo"]["evaluated_matches"], 1)
+        self.assertEqual(report["models"]["ml_logistic"]["evaluated_matches"], 1)
 
     def test_results_are_joined_without_mutating_forecast(self):
         record = self.record()
