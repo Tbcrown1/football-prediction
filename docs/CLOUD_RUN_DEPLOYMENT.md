@@ -92,3 +92,7 @@ Grant the Scheduler service account `roles/run.invoker` on the job. Verify the a
 - Keep public forecast publishing disabled until model validation and immutable forecast/result storage are complete.
 
 This guide is a deployment recipe only. It does not mean any Google Cloud resources have been created or deployed.
+
+## Firestore access boundary
+
+The API and scheduled job use the server-side Firestore client with the attached Cloud Run service identity. Server SDK calls are authorized by Google Cloud IAM and bypass Firestore Security Rules. Keep the Firestore rules restrictive for browser clients; never embed server credentials in the React app. Visitors should read public forecast information through the read-only API only.
