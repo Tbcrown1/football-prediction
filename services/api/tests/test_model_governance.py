@@ -39,7 +39,7 @@ class ModelGovernanceTests(unittest.TestCase):
                 "model": {
                     "evaluated_matches": 500,
                     "brier_score": 0.55,
-                    "baseline_brier_score": 0.56,
+                    "baseline_brier_score": 0.555,
                     "log_loss": 0.9,
                 }
             },
