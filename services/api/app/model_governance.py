@@ -1,9 +1,7 @@
 """Conservative promotion gates for independently evaluated forecast models.
 
-A model is not promoted merely because it exists or has a lower metric on a tiny
-sample. This module requires a minimum chronological evaluation sample and
-improvement over the historical-frequency baseline. It intentionally returns
-no promoted model when evidence is insufficient.
+Promotion requires both rolling-origin evidence and a separate later-date holdout.
+Forecast publishing remains disabled elsewhere until a separately reviewed release.
 """
 from __future__ import annotations
 
@@ -13,75 +11,84 @@ from typing import Any
 def evaluate_promotion_eligibility(
     backtest_report: dict[str, Any],
     *,
+    holdout_report: dict[str, Any] | None = None,
     minimum_matches: int = 300,
     minimum_brier_improvement: float = 0.01,
 ) -> dict[str, Any]:
     if not backtest_report.get("chronological"):
-        return {
-            "eligible": False,
-            "promoted_model": None,
-            "reason": "Backtest is not marked chronological.",
-            "candidates": {},
-        }
+        return {"eligible": False, "promoted_model": None,
+                "reason": "Backtest is not marked chronological.", "candidates": {}}
     if not backtest_report.get("same_day_results_excluded"):
-        return {
-            "eligible": False,
-            "promoted_model": None,
-            "reason": "Same-day results were not explicitly excluded.",
-            "candidates": {},
-        }
+        return {"eligible": False, "promoted_model": None,
+                "reason": "Same-day results were not explicitly excluded.", "candidates": {}}
+    if not holdout_report or not holdout_report.get("chronological"):
+        return {"eligible": False, "promoted_model": None,
+                "reason": "A separate chronological holdout report is required.", "candidates": {}}
+    if not holdout_report.get("same_day_results_excluded"):
+        return {"eligible": False, "promoted_model": None,
+                "reason": "Holdout evaluation did not exclude same-day results.", "candidates": {}}
 
-    baseline = backtest_report.get("baseline_brier_score")
-    if baseline is None or baseline <= 0:
-        return {
-            "eligible": False,
-            "promoted_model": None,
-            "reason": "A valid baseline Brier score is required.",
-            "candidates": {},
-        }
+    rolling_baseline = backtest_report.get("baseline_brier_score")
+    if rolling_baseline is None or not 0 < rolling_baseline <= 2:
+        return {"eligible": False, "promoted_model": None,
+                "reason": "A valid rolling baseline Brier score is required.", "candidates": {}}
 
     candidates: dict[str, Any] = {}
     eligible: list[tuple[float, str]] = []
-    for name, metrics in backtest_report.get("models", {}).items():
-        count = int(metrics.get("evaluated_matches") or 0)
-        brier = metrics.get("brier_score")
-        log_loss = metrics.get("log_loss")
-        candidate_baseline = metrics.get("baseline_brier_score", baseline)
-        improvement = (
-            (candidate_baseline - brier) / candidate_baseline
-            if brier is not None and candidate_baseline is not None and candidate_baseline > 0
-            else None
+    rolling_models = backtest_report.get("models", {})
+    holdout_models = holdout_report.get("models", {})
+    for name, metrics in rolling_models.items():
+        holdout = holdout_models.get(name, {})
+        rolling_count = int(metrics.get("evaluated_matches") or 0)
+        holdout_count = int(holdout.get("evaluated_matches") or 0)
+        rolling_brier = metrics.get("brier_score")
+        rolling_log_loss = metrics.get("log_loss")
+        rolling_candidate_baseline = metrics.get("baseline_brier_score", rolling_baseline)
+        holdout_brier = holdout.get("brier_score")
+        holdout_log_loss = holdout.get("log_loss")
+        holdout_baseline = holdout.get("baseline_brier_score")
+        rolling_improvement = (
+            (rolling_candidate_baseline - rolling_brier) / rolling_candidate_baseline
+            if rolling_brier is not None and rolling_candidate_baseline is not None
+            and rolling_candidate_baseline > 0 else None
+        )
+        holdout_improvement = (
+            (holdout_baseline - holdout_brier) / holdout_baseline
+            if holdout_brier is not None and holdout_baseline is not None
+            and holdout_baseline > 0 else None
         )
         passed = (
-            count >= minimum_matches
-            and brier is not None
-            and log_loss is not None
-            and improvement is not None
-            and improvement >= minimum_brier_improvement
+            rolling_count >= minimum_matches
+            and holdout_count >= minimum_matches
+            and rolling_brier is not None and rolling_log_loss is not None
+            and holdout_brier is not None and holdout_log_loss is not None
+            and rolling_improvement is not None
+            and holdout_improvement is not None
+            and rolling_improvement >= minimum_brier_improvement
+            and holdout_improvement >= minimum_brier_improvement
         )
         candidates[name] = {
-            "evaluated_matches": count,
-            "brier_improvement_over_baseline": improvement,
+            "rolling_matches": rolling_count,
+            "holdout_matches": holdout_count,
+            "rolling_brier_improvement": rolling_improvement,
+            "holdout_brier_improvement": holdout_improvement,
             "eligible": passed,
         }
         if passed:
-            eligible.append((float(brier), name))
+            eligible.append((float(holdout_brier), name))
 
     if not eligible:
         return {
-            "eligible": False,
-            "promoted_model": None,
+            "eligible": False, "promoted_model": None,
             "reason": (
-                "No candidate met the minimum sample and baseline-improvement "
-                "requirements. Keep publishing disabled."
+                "No candidate passed both rolling and independent holdout sample, "
+                "log-loss, and baseline-improvement gates. Keep publishing disabled."
             ),
             "candidates": candidates,
         }
-
     eligible.sort()
     return {
-        "eligible": True,
-        "promoted_model": eligible[0][1],
-        "reason": "Candidate passed configured chronological evaluation gates.",
+        "eligible": True, "promoted_model": eligible[0][1],
+        "reason": "Candidate passed configured rolling and chronological holdout gates.",
         "candidates": candidates,
     }
