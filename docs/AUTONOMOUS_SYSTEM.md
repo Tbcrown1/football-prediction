@@ -36,3 +36,20 @@ Do not use football-data.co.uk's free CSV archive for automated AI training: its
 OpenFootball is an excellent legal starting point, not a complete commercial-grade live data feed. Nigeria's repository currently provides historical seasons, while current-season schedules and results may be incomplete or delayed. The system must expose source freshness and coverage rather than silently treating an old file as current.
 
 A fully automatic production deployment still needs a persistent hosted database and a scheduler (for example, Cloud Run Jobs + Cloud Scheduler). The local SQLite store is a development implementation, not a multi-instance production database.
+
+
+## Independent model candidates (version 0.2)
+
+The forecasting layer now emits separate Poisson and Dixon–Coles score distributions plus a separate chronological Elo 1X2 forecast. It does not blend these candidates using arbitrary weights. The current Dixon–Coles rho is a provisional parameter, not a fitted or validated league-specific estimate.
+
+The rolling-origin evaluator reports Brier score and log loss for each candidate and compares 1X2 Brier score with a historical-frequency baseline. For each target date, all same-day and future results are excluded. Since the source data is date-only, this conservative rule also excludes matches earlier on the same calendar day.
+
+## Model promotion governance
+
+A candidate cannot be promoted solely because it produces predictions. The governance gate requires:
+- A chronological backtest explicitly confirming same-day exclusion.
+- At least 300 evaluated matches by default (configurable).
+- A Brier score improvement of at least 1% over the historical-frequency baseline.
+- A valid log-loss score.
+
+If no candidate meets all gates, no model is promoted and public forecast publishing must remain disabled. These are initial conservative gates; they should be reviewed after sufficient real historical evaluation, not relaxed to force a result.
