@@ -85,7 +85,48 @@ export default function App() {
       </div>
       <p className="notice">{performance.sample_size_warning ?? "Small samples should not be treated as proof of model superiority."}</p>
     </>}
-    <section className="metrics" id="method">
+
+    <section className="section-head" id="method">
+      <div>
+        <div className="eyebrow">HOW THE ENGINE WORKS</div>
+        <h2>Four independent prediction models</h2>
+        <p>Each model produces its own estimate from factual match history. The candidates are compared independently; they are not blended into an unvalidated consensus.</p>
+      </div>
+    </section>
+    <section className="method-grid" aria-label="Prediction methodology">
+      <article>
+        <span>01 · GOAL PROBABILITY</span>
+        <h3>Poisson model</h3>
+        <p>Estimates each team's expected goals using earlier completed matches in the same competition. Home attack, home defence, away attack and away defence are compared with league scoring averages, with shrinkage toward those averages when samples are limited.</p>
+        <small>The expected goal rates are converted into a score-probability matrix. The matrix supplies 1X2, both-teams-to-score, over-2.5 and most-likely-score estimates.</small>
+      </article>
+      <article>
+        <span>02 · LOW-SCORE ADJUSTMENT</span>
+        <h3>Dixon–Coles model</h3>
+        <p>Starts from the Poisson score matrix and applies a correction to the low-score outcomes, particularly 0–0, 1–0, 0–1 and 1–1. This is intended to account for dependence that a basic independent-goals model can miss.</p>
+        <small>The corrected matrix is then used to calculate the same match-market probabilities and scoreline estimates.</small>
+      </article>
+      <article>
+        <span>03 · TEAM STRENGTH</span>
+        <h3>Elo model</h3>
+        <p>Uses team-strength ratings updated from completed match results. The rating difference, together with the model's home-advantage treatment, is converted into estimated home-win, draw and away-win probabilities.</p>
+        <small>Elo provides an outcome-probability perspective separate from the goal-score distribution models.</small>
+      </article>
+      <article>
+        <span>04 · MACHINE LEARNING</span>
+        <h3>ML Logistic model</h3>
+        <p>Fits a multinomial logistic model to historical match features, including team form and scoring/conceding information. It estimates the probabilities of a home win, draw or away win.</p>
+        <small>Training data must precede the fixture being evaluated. The model is treated as a candidate, not assumed to be more accurate because it uses machine learning.</small>
+      </article>
+      <article className="method-governance">
+        <span>05 · EVIDENCE BEFORE PUBLISHING</span>
+        <h3>Chronological evaluation</h3>
+        <p>Historical fixtures are tested in date order. For each target match, only completed results strictly before its date may be used; matches on the same date are excluded to prevent future-information leakage.</p>
+        <small>Promotion requires at least 300 evaluated matches in both rolling evaluation and a separate later-date holdout, plus at least a 1% Brier-score improvement over the matched baseline in both. Publishing remains disabled until the required gates and separate release review are satisfied.</small>
+      </article>
+    </section>
+
+    <section className="metrics" aria-label="Model principles">
       <div><BarChart3/><span>MODEL CANDIDATES</span><strong>Poisson · Dixon–Coles · Elo · ML</strong><small>Compared independently; no arbitrary blend</small></div>
       <div><TrendingUp/><span>PERFORMANCE</span><strong>{modelStatus?.evaluated ? "Evaluation recorded" : "Awaiting evaluation"}</strong><small>No unverified accuracy claims</small></div>
       <div><ShieldCheck/><span>INTEGRITY</span><strong>Independent inputs</strong><small>Fixtures and results, not rival tips</small></div>
