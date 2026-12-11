@@ -149,3 +149,7 @@ if __name__ == "__main__":
         self.assertIn("calibration", report["models"]["poisson"])
         self.assertIn("expected_calibration_error",
                       report["models"]["poisson"]["calibration"]["draw"])
+
+
+if __name__ == "__main__":
+    unittest.main()
