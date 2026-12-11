@@ -92,3 +92,7 @@ The candidate set also includes a dependency-free multinomial logistic-regressio
 ## Persistent production storage
 
 SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
+
+## Scheduled operation
+
+The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs factual data ingestion followed by model evaluation. It is designed to be triggered by Cloud Scheduler. Publishing is still disabled. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
