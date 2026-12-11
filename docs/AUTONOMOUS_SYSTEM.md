@@ -89,3 +89,19 @@ Promotion now requires at least 300 evaluated matches in BOTH rolling and holdou
 Daily candidate generation now retains source provenance when loading stored matches and checks each upcoming fixture against its own source snapshot. A fixture is eligible only when that exact source URL refreshed successfully and is within the configured freshness window (currently 72 hours). Stale or unknown-source fixtures are withheld. If no source is fresh, the generator produces no candidates. Historical completed matches remain available to training after duplicate/conflict filtering; the freshness gate is specifically applied to upcoming fixture candidates.
 
 Eligible fixtures are ranked by the smaller of the home team's prior home-match sample and away team's prior away-match sample, then by combined team sample and competition history. All ranking samples are restricted to completed matches dated strictly before the target fixture date. The generator still caps output at ten and skips fixtures whose goal model lacks its minimum history. This is a transparent data-depth ranking, not a claim that a fixture is more likely to win or that its forecast is more accurate.
+
+## Archived forecast performance scoring
+
+Settled immutable forecast snapshots are evaluated against the corresponding factual
+match result. The SQLite evaluator reports 1X2 multiclass Brier score, categorical
+log loss, outcome accuracy, and probability reliability bins for Poisson,
+Dixon–Coles, and Elo where valid probabilities were archived. For Poisson and
+Dixon–Coles, it also reports exact-score hit rate and the negative log probability
+assigned to the actual score when the archived score matrix contains that score.
+
+The report identifies how many fixtures contain all three candidate families,
+so family metrics can be compared on a common fixture sample where available.
+It does not claim superiority from small samples and does not promote models.
+Firestore cross-collection performance evaluation remains unsupported and is
+reported as unavailable rather than estimated. Candidate forecasts remain
+unpublished.
