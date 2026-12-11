@@ -2,3 +2,13 @@
 .system-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:-22px 0 42px}.system-strip>div{display:grid;gap:7px;padding:17px 19px;border:1px solid #203247;border-radius:10px;background:#0b1928}.system-strip span{font-size:9px;letter-spacing:.13em;color:#8195a9}.system-strip strong{font-size:17px;color:#e9f0f8;overflow-wrap:anywhere}.system-strip small{font-size:10px;color:#8398ad;line-height:1.5}@media(max-width:650px){.system-strip{grid-template-columns:1fr;margin:0 0 32px}.system-strip>div{grid-template-columns:1fr auto;align-items:center}.system-strip span,.system-strip small{grid-column:1}.system-strip strong{grid-column:2;grid-row:1 / span 2;text-align:right}}
 
 .performance-table{overflow-x:auto;border:1px solid #203247;border-radius:12px;background:#0b1928;margin:0 0 14px}.performance-table table{width:100%;border-collapse:collapse;min-width:680px}.performance-table th,.performance-table td{padding:15px 18px;text-align:left;border-bottom:1px solid #203247;font-size:12px}.performance-table th{font-size:9px;letter-spacing:.1em;color:#8296aa}.performance-table td{color:#dce6ef}.performance-table tr:last-child td{border-bottom:0}.performance-table td:first-child{text-transform:capitalize;font-weight:700}.performance-table+.notice{margin-top:12px;font-size:11px}
+
+
+.method-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 42px}
+.method-grid>article{display:grid;align-content:start;gap:11px;padding:23px;border:1px solid #203247;border-radius:12px;background:linear-gradient(145deg,#101f30,#0b1827)}
+.method-grid article>span{font-size:9px;letter-spacing:.13em;color:#b8f36b;font-weight:800}
+.method-grid h3{font-size:19px;letter-spacing:-.02em;margin:0;color:#edf3f9}
+.method-grid p{font-size:13px;line-height:1.75;color:#a0b1c2;margin:0}
+.method-grid small{font-size:11px;line-height:1.7;color:#8195a9}
+.method-grid .method-governance{grid-column:1/-1}
+@media(max-width:650px){.method-grid{grid-template-columns:1fr}.method-grid .method-governance{grid-column:auto}}
