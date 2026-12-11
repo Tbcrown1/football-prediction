@@ -56,11 +56,11 @@ Do not enable public forecast publishing until all of the following are evidence
 
 ## Recommended finalization path
 
-1. Run the complete API unit suite and frontend production build locally in VS Code, and obtain a green combined GitHub Actions run for the latest branch head.
-2. Fix every failure and obtain a green GitHub Actions run for the exact branch head.
-3. Optimize repeated ML training and finish the public performance/archive views.
-4. Select and configure the production storage and hosting services; run staging integration tests first.
-5. Review the draft pull request and merge only after the release gates are met.
-6. Deploy to staging, validate ingestion and monitoring, then decide separately whether any model has earned permission to publish forecasts.
+1. Clone `autonomous-ai-pipeline` in VS Code and repeat the API tests and frontend production build locally.
+2. Configure a staging Google Cloud project, Firestore and frontend host; keep production publishing disabled.
+3. Implement and integration-test Firestore performance reporting, backups, monitoring, rate limits and rollback.
+4. Collect real settled forecasts and verify rolling/holdout model gates and competition coverage.
+5. Review and merge the draft pull request only after the release gates are met.
+6. Deploy to staging first. Make a separate release decision before any production launch or forecast publishing.
 
 This audit is based on repository code and available GitHub workflow metadata. It is not a claim that tests, cloud deployment, production security review or predictive accuracy have been independently verified.
