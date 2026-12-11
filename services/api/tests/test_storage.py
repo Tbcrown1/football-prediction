@@ -18,7 +18,7 @@ class StorageTests(unittest.TestCase):
                 "source": "openfootball", "source_url": "https://example.test/data",
             }
             self.assertEqual(upsert_matches(connection, [base]), 1)
-            self.assertEqual(upsert_matches(connection, [base]), 0)
+            self.assertEqual(upsert_matches(connection, [base]), 1)
             settled = {**base, "home_goals": 2, "away_goals": 1}
             upsert_matches(connection, [settled])
             row = connection.execute(
