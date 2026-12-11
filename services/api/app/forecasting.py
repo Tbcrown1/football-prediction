@@ -13,6 +13,7 @@ from app.models.poisson import (
 )
 from app.models.dixon_coles import apply_correction
 from app.models.elo import outcome_probabilities as elo_outcome_probabilities
+from app.models.ml_outcome import fit_model as fit_ml_model, predict_probabilities as ml_probabilities
 
 
 def _value(row: Any, key: str):
@@ -166,9 +167,10 @@ def chronological_backtest(
 
     model_scores: dict[str, dict[str, Any]] = {
         name: {"brier": [], "log_loss": [], "exact_hits": 0, "score_rows": 0}
-        for name in ("poisson", "dixon_coles", "elo")
+        for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
     }
     baseline_brier: list[float] = []
+    ml_model_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
 
     for target in completed:
         competition = _value(target, "competition")
@@ -212,6 +214,17 @@ def chronological_backtest(
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["score_rows"] += 1
 
+        cache_key = (competition, target_date)
+        if cache_key not in ml_model_cache:
+            ml_model_cache[cache_key] = fit_ml_model(history, competition)
+        ml = ml_probabilities(target, history, ml_model_cache[cache_key])
+        if ml is not None:
+            probs = [ml["home_win"], ml["draw"], ml["away_win"]]
+            metrics = model_scores["ml_logistic"]
+            metrics["brier"].append(_brier(probs, actual))
+            metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["score_rows"] += 1
+
     report: dict[str, Any] = {
         "chronological": True,
         "same_day_results_excluded": True,
@@ -226,10 +239,10 @@ def chronological_backtest(
             "evaluated_matches": count,
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
-            "exact_score_hits": metrics["exact_hits"] if name != "elo" else None,
+            "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
             "exact_score_hit_rate": (
                 metrics["exact_hits"] / metrics["score_rows"]
-                if name != "elo" and metrics["score_rows"] else None
+                if name in ("poisson", "dixon_coles") and metrics["score_rows"] else None
             ),
         }
     report["model_version"] = "candidate-comparison-0.2"
