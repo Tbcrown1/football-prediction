@@ -213,6 +213,7 @@ def chronological_backtest(
             metrics = model_scores["elo"]
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["baseline_brier"].append(_brier(baseline, actual))
             metrics["score_rows"] += 1
 
         # Fit once per competition/month on the first observed fixture date in
