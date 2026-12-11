@@ -1,15 +1,18 @@
-"""Leakage-aware baseline forecasting and chronological evaluation.
+"""Leakage-aware independent model forecasts and chronological evaluation.
 
-The baseline estimates team attack/defence rates from completed matches strictly
-before the target fixture date. It is an initial statistical model, not yet a
-validated ensemble or a claim of predictive accuracy.
+No third-party prediction feeds are used. All features are derived from factual
+completed matches strictly before the target fixture date.
 """
 from __future__ import annotations
 
 from math import log
 from typing import Any, Iterable
 
-from app.models.poisson import score_matrix, summarize_market_probabilities, most_likely_score
+from app.models.poisson import (
+    score_matrix, summarize_market_probabilities, most_likely_score,
+)
+from app.models.dixon_coles import apply_correction
+from app.models.elo import outcome_probabilities as elo_outcome_probabilities
 
 
 def _value(row: Any, key: str):
@@ -22,6 +25,7 @@ def _value(row: Any, key: str):
 def completed_before(
     history: Iterable[Any], competition: str, before_date: str
 ) -> list[Any]:
+    """Only include completed matches strictly earlier than the target date."""
     return [
         row for row in history
         if _value(row, "competition") == competition
@@ -82,29 +86,10 @@ def estimate_goal_rates(
     return max(0.05, expected_home), max(0.05, expected_away)
 
 
-def forecast_fixture(
-    fixture: Any,
-    history: Iterable[Any],
-    *,
-    min_team_matches: int = 5,
-) -> dict[str, Any] | None:
-    rates = estimate_goal_rates(
-        fixture, history, min_team_matches=min_team_matches
-    )
-    if rates is None:
-        return None
-    home_rate, away_rate = rates
-    matrix = score_matrix(home_rate, away_rate, max_goals=8)
+def _forecast_from_matrix(matrix: list[dict[str, Any]]) -> dict[str, Any]:
     markets = summarize_market_probabilities(matrix)
     top_score = most_likely_score(matrix)
     return {
-        "fixture_id": _value(fixture, "match_id"),
-        "competition": _value(fixture, "competition"),
-        "match_date": _value(fixture, "match_date"),
-        "home_team": _value(fixture, "home_team"),
-        "away_team": _value(fixture, "away_team"),
-        "expected_home_goals": home_rate,
-        "expected_away_goals": away_rate,
         "home_win": markets["home_win"],
         "draw": markets["draw"],
         "away_win": markets["away_win"],
@@ -113,66 +98,139 @@ def forecast_fixture(
         "most_likely_score": f'{top_score["home_goals"]}-{top_score["away_goals"]}',
         "score_probability": top_score["probability"],
         "score_probabilities": matrix,
-        "model_version": "poisson-baseline-0.1",
     }
+
+
+def forecast_fixture(
+    fixture: Any,
+    history: Iterable[Any],
+    *,
+    min_team_matches: int = 5,
+    dixon_coles_rho: float = -0.08,
+) -> dict[str, Any] | None:
+    """Generate separate Poisson, Dixon-Coles and Elo model outputs."""
+    rows = list(history)
+    rates = estimate_goal_rates(
+        fixture, rows, min_team_matches=min_team_matches
+    )
+    if rates is None:
+        return None
+
+    home_rate, away_rate = rates
+    poisson_matrix = score_matrix(home_rate, away_rate, max_goals=8)
+    dc_matrix = apply_correction(
+        poisson_matrix, home_rate, away_rate, dixon_coles_rho
+    )
+    poisson = _forecast_from_matrix(poisson_matrix)
+    dixon_coles = _forecast_from_matrix(dc_matrix)
+    elo = elo_outcome_probabilities(fixture, rows)
+
+    return {
+        "fixture_id": _value(fixture, "match_id"),
+        "competition": _value(fixture, "competition"),
+        "match_date": _value(fixture, "match_date"),
+        "home_team": _value(fixture, "home_team"),
+        "away_team": _value(fixture, "away_team"),
+        "expected_home_goals": home_rate,
+        "expected_away_goals": away_rate,
+        "poisson": poisson,
+        "dixon_coles": dixon_coles,
+        "elo": elo,
+        # The public-facing baseline remains explicitly Poisson until weights
+        # are learned and validated on a separate chronological calibration set.
+        "model_version": "poisson-dixon-coles-elo-candidates-0.2",
+    }
+
+
+def _outcome_index(home_goals: int, away_goals: int) -> int:
+    return 0 if home_goals > away_goals else 1 if home_goals == away_goals else 2
+
+
+def _brier(probabilities: list[float], actual: int) -> float:
+    return sum((p - (1.0 if i == actual else 0.0)) ** 2 for i, p in enumerate(probabilities))
 
 
 def chronological_backtest(
     matches: Iterable[Any], *, min_team_matches: int = 5
 ) -> dict[str, Any]:
-    """Rolling-origin evaluation; every target sees only strictly earlier dates."""
+    """Rolling-origin model comparison with same-day results excluded."""
     rows = list(matches)
     completed = [
         row for row in rows
         if _value(row, "home_goals") is not None and _value(row, "away_goals") is not None
     ]
-    completed.sort(key=lambda row: (_value(row, "match_date"), _value(row, "competition")))
-    brier_values: list[float] = []
-    baseline_brier_values: list[float] = []
-    log_losses: list[float] = []
-    exact_hits = 0
-    evaluated = 0
+    completed.sort(key=lambda row: (
+        _value(row, "match_date"), _value(row, "competition"),
+        _value(row, "home_team"), _value(row, "away_team")
+    ))
+
+    model_scores: dict[str, dict[str, Any]] = {
+        name: {"brier": [], "log_loss": [], "exact_hits": 0, "score_rows": 0}
+        for name in ("poisson", "dixon_coles", "elo")
+    }
+    baseline_brier: list[float] = []
 
     for target in completed:
-        history = completed_before(
-            rows, _value(target, "competition"), _value(target, "match_date")
+        competition = _value(target, "competition")
+        target_date = _value(target, "match_date")
+        history = completed_before(rows, competition, target_date)
+        forecast = forecast_fixture(
+            target, history, min_team_matches=min_team_matches
         )
-        forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
         if forecast is None:
             continue
 
         actual_home = int(_value(target, "home_goals"))
         actual_away = int(_value(target, "away_goals"))
-        actual = 0 if actual_home > actual_away else 1 if actual_home == actual_away else 2
-        probabilities = [
-            forecast["home_win"], forecast["draw"], forecast["away_win"]
+        actual = _outcome_index(actual_home, actual_away)
+
+        prior_outcomes = [
+            _outcome_index(int(_value(m, "home_goals")), int(_value(m, "away_goals")))
+            for m in history
         ]
-        outcome = [1.0 if index == actual else 0.0 for index in range(3)]
-        brier_values.append(sum((p - y) ** 2 for p, y in zip(probabilities, outcome)))
-        log_losses.append(-log(max(probabilities[actual], 1e-15)))
+        counts = [prior_outcomes.count(i) for i in range(3)]
+        baseline_total = sum(counts) + 3.0
+        baseline = [(count + 1.0) / baseline_total for count in counts]
+        baseline_brier.append(_brier(baseline, actual))
 
-        prior = history
-        counts = [0.0, 0.0, 0.0]
-        for match in prior:
-            h, a = int(_value(match, "home_goals")), int(_value(match, "away_goals"))
-            counts[0 if h > a else 1 if h == a else 2] += 1.0
-        total = sum(counts) + 3.0
-        baseline = [(count + 1.0) / total for count in counts]
-        baseline_brier_values.append(
-            sum((p - y) ** 2 for p, y in zip(baseline, outcome))
-        )
+        for name in ("poisson", "dixon_coles"):
+            model = forecast[name]
+            probs = [model["home_win"], model["draw"], model["away_win"]]
+            metrics = model_scores[name]
+            metrics["brier"].append(_brier(probs, actual))
+            metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["exact_hits"] += (
+                model["most_likely_score"] == f"{actual_home}-{actual_away}"
+            )
+            metrics["score_rows"] += 1
 
-        predicted = forecast["most_likely_score"]
-        exact_hits += predicted == f"{actual_home}-{actual_away}"
-        evaluated += 1
+        elo = forecast["elo"]
+        if elo is not None:
+            probs = [elo["home_win"], elo["draw"], elo["away_win"]]
+            metrics = model_scores["elo"]
+            metrics["brier"].append(_brier(probs, actual))
+            metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["score_rows"] += 1
 
-    return {
-        "evaluated_matches": evaluated,
-        "exact_score_hits": exact_hits,
-        "exact_score_hit_rate": exact_hits / evaluated if evaluated else None,
-        "multiclass_brier_score": sum(brier_values) / len(brier_values) if brier_values else None,
-        "baseline_brier_score": sum(baseline_brier_values) / len(baseline_brier_values) if baseline_brier_values else None,
-        "log_loss": sum(log_losses) / len(log_losses) if log_losses else None,
-        "model_version": "poisson-baseline-0.1",
+    report: dict[str, Any] = {
         "chronological": True,
+        "same_day_results_excluded": True,
+        "models": {},
+        "baseline_brier_score": (
+            sum(baseline_brier) / len(baseline_brier) if baseline_brier else None
+        ),
     }
+    for name, metrics in model_scores.items():
+        count = len(metrics["brier"])
+        report["models"][name] = {
+            "evaluated_matches": count,
+            "brier_score": sum(metrics["brier"]) / count if count else None,
+            "log_loss": sum(metrics["log_loss"]) / count if count else None,
+            "exact_score_hits": metrics["exact_hits"] if name != "elo" else None,
+            "exact_score_hit_rate": (
+                metrics["exact_hits"] / metrics["score_rows"]
+                if name != "elo" and metrics["score_rows"] else None
+            ),
+        }
+    report["model_version"] = "candidate-comparison-0.2"
+    return report
