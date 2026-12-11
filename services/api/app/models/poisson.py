@@ -24,7 +24,9 @@ def score_matrix(home_rate: float, away_rate: float, max_goals: int = 8) -> list
         for away_goals in range(max_goals + 1):
             probability = poisson_probability(home_goals, home_rate) * poisson_probability(away_goals, away_rate)
             matrix.append({"home_goals": home_goals, "away_goals": away_goals, "probability": probability})
-    return matrix
+    # Normalize the finite score grid so downstream market probabilities sum to one.
+    total = sum(row["probability"] for row in matrix)
+    return [{**row, "probability": row["probability"] / total} for row in matrix]
 
 def summarize_market_probabilities(matrix: list[dict[str, Any]]) -> dict[str, float]:
     home = draw = away = btts = over_25 = 0.0
