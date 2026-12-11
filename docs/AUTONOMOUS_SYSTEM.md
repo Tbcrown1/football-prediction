@@ -82,3 +82,10 @@ For Poisson, Dixon–Coles and Elo, the holdout report includes Brier score, log
 
 Promotion now requires at least 300 evaluated matches in BOTH rolling and holdout samples, valid Brier/log-loss metrics, and at least 1% Brier improvement over each candidate's own matched baseline in both samples. A missing or insufficient holdout blocks promotion. Even a passing gate does not automatically enable public publishing; the API publishing flag remains hard-disabled pending a separately reviewed publication workflow.
 
+
+
+## Fresh-source fixture gate and evidence-ranked selection
+
+Daily candidate generation now retains source provenance when loading stored matches and checks each upcoming fixture against its own source snapshot. A fixture is eligible only when that exact source URL refreshed successfully and is within the configured freshness window (currently 72 hours). Stale or unknown-source fixtures are withheld. If no source is fresh, the generator produces no candidates. Historical completed matches remain available to training after duplicate/conflict filtering; the freshness gate is specifically applied to upcoming fixture candidates.
+
+Eligible fixtures are ranked by the smaller of the home team's prior home-match sample and away team's prior away-match sample, then by combined team sample and competition history. All ranking samples are restricted to completed matches dated strictly before the target fixture date. The generator still caps output at ten and skips fixtures whose goal model lacks its minimum history. This is a transparent data-depth ranking, not a claim that a fixture is more likely to win or that its forecast is more accurate.
