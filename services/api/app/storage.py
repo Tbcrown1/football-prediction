@@ -1,6 +1,7 @@
 """Small SQLite persistence layer for the autonomous ingestion pipeline."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -49,6 +50,13 @@ def initialize(connection: sqlite3.Connection) -> None:
             fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             row_count INTEGER NOT NULL,
             status TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS model_evaluations (
+            evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            evaluated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            match_count INTEGER NOT NULL,
+            report_json TEXT NOT NULL,
+            governance_json TEXT NOT NULL
         );
         """
     )
@@ -131,3 +139,54 @@ def source_health(
             "checksum": row["checksum"],
         })
     return results
+
+
+
+def load_matches(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = connection.execute(
+        """
+        SELECT match_id, competition, season, match_date, kickoff_time,
+               home_team, away_team, home_goals, away_goals
+        FROM matches
+        ORDER BY match_date, competition, home_team, away_team
+        """
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_model_evaluation(
+    connection: sqlite3.Connection,
+    match_count: int,
+    report: dict[str, Any],
+    governance: dict[str, Any],
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO model_evaluations(match_count, report_json, governance_json)
+        VALUES (?, ?, ?)
+        """,
+        (
+            match_count,
+            json.dumps(report, separators=(",", ":"), allow_nan=False),
+            json.dumps(governance, separators=(",", ":"), allow_nan=False),
+        ),
+    )
+    connection.commit()
+
+
+def latest_model_evaluation(connection: sqlite3.Connection) -> dict[str, Any] | None:
+    row = connection.execute(
+        """
+        SELECT evaluation_id, evaluated_at, match_count, report_json, governance_json
+        FROM model_evaluations ORDER BY evaluation_id DESC LIMIT 1
+        """
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "evaluation_id": row["evaluation_id"],
+        "evaluated_at": row["evaluated_at"],
+        "match_count": row["match_count"],
+        "report": json.loads(row["report_json"]),
+        "governance": json.loads(row["governance_json"]),
+    }
