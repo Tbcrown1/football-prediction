@@ -232,7 +232,7 @@ def load_matches(connection) -> list[dict[str, Any]]:
     rows = connection.execute(
         """
         SELECT match_id, competition, season, match_date, kickoff_time,
-               home_team, away_team, home_goals, away_goals
+               home_team, away_team, home_goals, away_goals, source, source_url
         FROM matches
         ORDER BY match_date, competition, home_team, away_team
         """
