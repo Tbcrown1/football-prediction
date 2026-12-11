@@ -69,3 +69,5 @@ The candidate set also includes a dependency-free multinomial logistic-regressio
 ## Persistent production storage
 
 SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
+
+For fair comparison, each candidate's Brier score is compared with a historical-frequency baseline computed on that candidate's exact evaluated fixture sample. Models that cannot forecast a fixture are not scored on it. The logistic model is retrained at the first observed fixture date of each competition/month and held fixed for that month; its feature vectors still use only results available before each individual fixture date.
