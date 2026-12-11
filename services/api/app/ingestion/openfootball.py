@@ -54,7 +54,7 @@ def default_sources(today: date | None = None) -> list[SourceSpec]:
                 format="json",
             ))
 
-    for year in (2023, 2024, 2025):
+    for year in range(2023, start_year + 1):
         season = _season_label(year)
         sources.append(SourceSpec(
             competition="Nigeria Professional Football League",
