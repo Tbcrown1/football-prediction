@@ -53,3 +53,13 @@ A candidate cannot be promoted solely because it produces predictions. The gover
 - A valid log-loss score.
 
 If no candidate meets all gates, no model is promoted and public forecast publishing must remain disabled. These are initial conservative gates; they should be reviewed after sufficient real historical evaluation, not relaxed to force a result.
+
+## Running an evaluation from the locally collected database
+
+After ingestion has populated the SQLite database, run:
+
+```bash
+python -m app.jobs.evaluate_models
+```
+
+This performs a chronological model comparison, applies conservative promotion gates, and stores the report. The public API exposes the latest result at `/api/v1/system/model-status`. Publishing remains disabled regardless of evaluation outcome until the separate publication, result-settlement and operational safety pipeline is implemented.
