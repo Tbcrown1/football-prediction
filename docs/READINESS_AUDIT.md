@@ -24,7 +24,7 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 
 ### High priority
 
-1. **Latest full CI is still pending.** The API unit-test job passed on commit `ab71549cf4f96c85925a3228d703378a3a2cb84e` (GitHub Actions run 48690729991). After that run, the frontend performance view and a frontend production-build CI job were added. GitHub returned no workflow run for the newer head, so the latest combined API + frontend checks remain unverified.
+1. **Latest combined CI passed on the audited code commit.** GitHub Actions run `48691037079` completed successfully for commit `8a87c41400a6c0cbb061c8d7b41acf47ab55d1e5`. Both the API unit-test suite and frontend production build passed. Documentation-only changes after that code commit do not change the tested application code.
 2. **Firestore forecast-performance evaluation is not implemented.** The evaluator explicitly returns unavailable for Firestore. Do not use this endpoint as a production performance dashboard with Firestore until a tested materialized evaluation design is added.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
@@ -47,7 +47,7 @@ Do not enable public forecast publishing until all of the following are evidence
 - API and frontend production builds pass.
 - Storage, ingestion and forecast generation have integration tests against the chosen production backend.
 - Forecast archive writes are immutable and result settlement is idempotent.
-- The four model families have comparable chronological evaluation where applicable; unsupported families are clearly excluded.
+- All four model families have rolling evaluation and the independent chronological holdout where sufficient history exists; ML is omitted when training requirements are not met.
 - Rolling and independent holdout sample thresholds pass against matched historical baselines.
 - Competition-level reporting has enough matched samples and calibration is acceptable.
 - Firestore performance reporting is implemented and tested if Firestore is the selected backend.
