@@ -105,3 +105,14 @@ It does not claim superiority from small samples and does not promote models.
 Firestore cross-collection performance evaluation remains unsupported and is
 reported as unavailable rather than estimated. Candidate forecasts remain
 unpublished.
+
+## Archived forecast performance and model comparison
+
+The immutable forecast archive now stores the logistic ML candidate when sufficient
+history exists, alongside Poisson, Dixon–Coles and Elo. Daily generation fits one
+ML candidate per competition and reuses it across that day's fixtures. Performance
+reporting separates each family's available sample from a strictly matched four-family
+sample. Competition comparisons are withheld until at least 30 matched settled
+snapshots exist. This is descriptive reporting, not an automatic promotion gate.
+
+See `docs/READINESS_AUDIT.md` for the current engineering blockers and release gates.
