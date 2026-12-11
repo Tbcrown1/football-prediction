@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from app.storage import connect, initialize, source_health
+from app.storage import connect, initialize, source_health, latest_model_evaluation
 
 class Settings(BaseSettings):
     app_env: str = "development"
@@ -41,6 +41,33 @@ def data_health():
             "fresh_source_count": sum(1 for source in sources if source["fresh"]),
             "sources": sources,
             "note": "Freshness does not guarantee complete fixture coverage or live scores.",
+        }
+    finally:
+        connection.close()
+
+
+@app.get("/api/v1/system/model-status")
+def model_status():
+    """Publicly expose the latest evaluation; no result means no model is promoted."""
+    connection = connect()
+    try:
+        initialize(connection)
+        latest = latest_model_evaluation(connection)
+        if latest is None:
+            return {
+                "evaluated": False,
+                "promoted_model": None,
+                "publishing_enabled": False,
+                "message": "No model evaluation has been recorded yet.",
+            }
+        return {
+            "evaluated": True,
+            "evaluated_at": latest["evaluated_at"],
+            "completed_matches": latest["match_count"],
+            "report": latest["report"],
+            "governance": latest["governance"],
+            "promoted_model": latest["governance"].get("promoted_model"),
+            "publishing_enabled": False,
         }
     finally:
         connection.close()
