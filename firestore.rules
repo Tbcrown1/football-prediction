@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public clients may read published snapshots only.
+    match /publishedForecasts/{forecastId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // All operational collections are server-managed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
