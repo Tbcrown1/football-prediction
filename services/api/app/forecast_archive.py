@@ -218,6 +218,7 @@ def settled_forecast_performance(
     overall = {family: new_metrics() for family in families}
     matched = {family: new_metrics() for family in families}
     by_competition: dict[str, dict[str, dict[str, Any]]] = {}
+    competition_matched: dict[str, dict[str, Any]] = {}
     matched_count = 0
     version_counts: dict[str, int] = {}
     invalid_probability_count = 0
@@ -253,6 +254,7 @@ def settled_forecast_performance(
         competition = row["competition"] or "Unknown"
         if competition not in by_competition:
             by_competition[competition] = {family: new_metrics() for family in families}
+            competition_matched[competition] = {family: new_metrics() for family in families}
         for family, (model, probabilities) in valid.items():
             add_result(
                 by_competition[competition][family], model, probabilities, actual,
@@ -266,28 +268,35 @@ def settled_forecast_performance(
                     matched[family], model, probabilities, actual, actual_score,
                     actual_home, actual_away, family,
                 )
+                add_result(
+                    competition_matched[competition][family], model, probabilities,
+                    actual, actual_score, actual_home, actual_away, family,
+                )
 
         version = row["model_version"]
         version_counts[version] = version_counts.get(version, 0) + 1
 
     competition_report = {}
     for competition, family_metrics in sorted(by_competition.items()):
-        common_count = min(metrics["count"] for metrics in family_metrics.values())
+        common_metrics = competition_matched[competition]
+        common_count = common_metrics[families[0]]["count"]
         if common_count < minimum_competition_sample:
             competition_report[competition] = {
                 "withheld": True,
-                "reason": f"Fewer than {minimum_competition_sample} valid forecasts; sample too small.",
+                "reason": f"Fewer than {minimum_competition_sample} matched forecasts; sample too small.",
                 "available_family_samples": {
                     family: metrics["count"] for family, metrics in family_metrics.items()
                 },
+                "matched_sample_count": common_count,
             }
         else:
             competition_report[competition] = {
                 "withheld": False,
+                "matched_sample_count": common_count,
                 "models": {
-                    family: summarize(metrics, family) for family, metrics in family_metrics.items()
+                    family: summarize(metrics, family) for family, metrics in common_metrics.items()
                 },
-                "note": "Family samples may differ; use matched_sample for direct comparison.",
+                "note": "All model metrics use the same fixtures within this competition.",
             }
 
     return {
