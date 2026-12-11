@@ -257,3 +257,133 @@ def chronological_backtest(
         }
     report["model_version"] = "candidate-comparison-0.3"
     return report
+
+
+def chronological_holdout_backtest(
+    matches: Iterable[Any], *, min_team_matches: int = 5,
+    train_fraction: float = 0.8, calibration_bins: int = 10,
+) -> dict[str, Any]:
+    """Evaluate only the final chronological date segment, using earlier results.
+
+    The holdout boundary is selected by unique match dates, never by shuffled
+    rows. All matches on a date belong to the same side of the boundary.
+    Calibration is reported one-vs-rest for each 1X2 outcome.
+    """
+    if not 0.5 <= train_fraction < 1.0:
+        raise ValueError("train_fraction must be at least 0.5 and below 1.0")
+    if calibration_bins < 2:
+        raise ValueError("calibration_bins must be at least 2")
+
+    rows = list(matches)
+    completed = [
+        row for row in rows
+        if _value(row, "home_goals") is not None
+        and _value(row, "away_goals") is not None
+        and _value(row, "match_date")
+    ]
+    dates = sorted({_value(row, "match_date") for row in completed})
+    if len(dates) < 2:
+        return {
+            "chronological": True, "holdout_start_date": None,
+            "holdout_matches": 0, "models": {},
+            "reason": "At least two distinct completed match dates are required.",
+        }
+    split_index = min(len(dates) - 1, max(1, int(len(dates) * train_fraction)))
+    holdout_start = dates[split_index]
+    outcomes = ("home_win", "draw", "away_win")
+    model_names = ("poisson", "dixon_coles", "elo")
+    scored: dict[str, dict[str, Any]] = {
+        name: {"brier": [], "log_loss": [], "exact_hits": 0,
+               "outcome_hits": 0, "calibration": {key: [] for key in outcomes}}
+        for name in model_names
+    }
+    baseline_scores: dict[str, list[float]] = {name: [] for name in model_names}
+    evaluated = 0
+
+    for target in completed:
+        target_date = _value(target, "match_date")
+        if target_date < holdout_start:
+            continue
+        competition = _value(target, "competition")
+        history = completed_before(rows, competition, target_date)
+        forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
+        if forecast is None:
+            continue
+        actual_home, actual_away = int(_value(target, "home_goals")), int(_value(target, "away_goals"))
+        actual_idx = _outcome_index(actual_home, actual_away)
+        actual_key = outcomes[actual_idx]
+        prior_idx = [
+            _outcome_index(int(_value(row, "home_goals")), int(_value(row, "away_goals")))
+            for row in history
+        ]
+        counts = [prior_idx.count(i) for i in range(3)]
+        denom = sum(counts) + 3.0
+        baseline = [(count + 1.0) / denom for count in counts]
+        evaluated += 1
+
+        for name in model_names:
+            model = forecast.get(name)
+            if not model:
+                continue
+            probs = [float(model[key]) for key in outcomes]
+            if any(not 0 <= p <= 1 for p in probs) or abs(sum(probs) - 1.0) > 1e-6:
+                continue
+            metrics = scored[name]
+            metrics["brier"].append(_brier(probs, actual_idx))
+            metrics["log_loss"].append(-log(max(probs[actual_idx], 1e-15)))
+            metrics["outcome_hits"] += max(range(3), key=lambda i: probs[i]) == actual_idx
+            baseline_scores[name].append(_brier(baseline, actual_idx))
+            if name in ("poisson", "dixon_coles"):
+                metrics["exact_hits"] += model["most_likely_score"] == f"{actual_home}-{actual_away}"
+            for index, key in enumerate(outcomes):
+                metrics["calibration"][key].append((probs[index], 1.0 if index == actual_idx else 0.0))
+
+    report_models = {}
+    for name, metrics in scored.items():
+        count = len(metrics["brier"])
+        calibration = {}
+        ece_values = []
+        for outcome, pairs in metrics["calibration"].items():
+            bins = []
+            weighted_error = 0.0
+            for bin_index in range(calibration_bins):
+                lower = bin_index / calibration_bins
+                upper = (bin_index + 1) / calibration_bins
+                selected = [pair for pair in pairs if lower <= pair[0] < upper or
+                            (bin_index == calibration_bins - 1 and pair[0] == 1.0)]
+                if not selected:
+                    continue
+                mean_pred = sum(pair[0] for pair in selected) / len(selected)
+                observed = sum(pair[1] for pair in selected) / len(selected)
+                weight = len(selected) / len(pairs) if pairs else 0.0
+                weighted_error += weight * abs(mean_pred - observed)
+                bins.append({"lower": lower, "upper": upper,
+                             "count": len(selected), "mean_predicted": mean_pred,
+                             "observed_frequency": observed})
+            calibration[outcome] = {"bins": bins, "expected_calibration_error": weighted_error}
+            if pairs:
+                ece_values.append(weighted_error)
+        report_models[name] = {
+            "evaluated_matches": count,
+            "brier_score": sum(metrics["brier"]) / count if count else None,
+            "log_loss": sum(metrics["log_loss"]) / count if count else None,
+            "baseline_brier_score": (
+                sum(baseline_scores[name]) / len(baseline_scores[name])
+                if baseline_scores[name] else None
+            ),
+            "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count and name in ("poisson", "dixon_coles") else None,
+            "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
+            "calibration": calibration,
+            "mean_expected_calibration_error": sum(ece_values) / len(ece_values) if ece_values else None,
+        }
+    return {
+        "chronological": True,
+        "same_day_results_excluded": True,
+        "holdout_start_date": holdout_start,
+        "holdout_matches": evaluated,
+        "train_fraction_by_unique_date": train_fraction,
+        "calibration_bins": calibration_bins,
+        "models": report_models,
+        "note": "Holdout forecasts use only completed results strictly before each target date.",
+    }
