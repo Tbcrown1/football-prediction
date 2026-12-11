@@ -164,7 +164,9 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
 
 def count_matches(connection) -> int:
     if not isinstance(connection, sqlite3.Connection):
-        return sum(1 for _ in connection.collection("matches").stream())
+        aggregation = connection.collection("matches").count(alias="match_count")
+        result = aggregation.get()
+        return int(result[0][0].value) if result else 0
     return int(connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
 
 
