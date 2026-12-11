@@ -19,7 +19,7 @@ def _get(row: Any, key: str):
 
 
 def _normalise_name(value: Any) -> str:
-    return re.sub(r"\\s+", " ", str(value or "").strip()).casefold()
+    return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
 
 
 def fixture_key(row: Any) -> tuple[str, str, str, str] | None:
@@ -75,7 +75,11 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
         item = {"competition": key[0], "match_date": key[1],
                 "home_team": key[2], "away_team": key[3], "records": len(group)}
         duplicate_groups.append(item)
-        if len(scores) > 1:
+        has_unplayed_record = any(
+            _get(row, "home_goals") is None and _get(row, "away_goals") is None
+            for row in group
+        )
+        if len(scores) > 1 or (scores and has_unplayed_record):
             conflicting_groups.append(item)
 
     return {
