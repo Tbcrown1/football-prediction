@@ -145,7 +145,7 @@ def settled_forecast_performance(
         """
     ).fetchall()
 
-    families = ("poisson", "dixon_coles", "elo")
+    families = ("poisson", "dixon_coles", "elo", "ml_logistic")
 
     def new_metrics():
         return {
@@ -206,8 +206,8 @@ def settled_forecast_performance(
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
-            "exact_score_hits": metrics["exact_hits"] if count and family != "elo" else None,
-            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family != "elo" else None,
+            "exact_score_hits": metrics["exact_hits"] if count and family in ("poisson", "dixon_coles") else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family in ("poisson", "dixon_coles") else None,
             "actual_score_log_loss": (
                 sum(metrics["actual_score_log_loss"]) / len(metrics["actual_score_log_loss"])
                 if metrics["actual_score_log_loss"] else None
