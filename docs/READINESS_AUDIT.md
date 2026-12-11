@@ -24,7 +24,7 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 
 ### High priority
 
-1. **No verified CI result for the latest branch commits.** GitHub Actions returned no workflow runs for the commits checked during this work. Tests are present, but passing status is unconfirmed.
+1. **Latest full CI is still pending.** The API unit-test job passed on commit `ab71549cf4f96c85925a3228d703378a3a2cb84e` (GitHub Actions run 48690729991). After that run, the frontend performance view and a frontend production-build CI job were added. GitHub returned no workflow run for the newer head, so the latest combined API + frontend checks remain unverified.
 2. **Firestore forecast-performance evaluation is not implemented.** The evaluator explicitly returns unavailable for Firestore. Do not use this endpoint as a production performance dashboard with Firestore until a tested materialized evaluation design is added.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
@@ -33,9 +33,9 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 ### Medium priority
 
 1. The logistic ML candidate can be absent when its training history is too small or does not contain all outcome classes. This is expected and must be visible in coverage reports.
-2. The daily candidate generator currently fits the ML candidate during each fixture forecast call. This can repeat training for fixtures in the same competition and should be optimized with a per-run competition cache before scaling.
+2. Daily candidate generation now fits one logistic ML candidate per competition and reuses it across that day's fixtures. This removes repeated per-fixture training in the daily generation path.
 3. Forecast performance is based on archived forecast snapshots. Repeated forecasts of the same fixture at different forecast dates are separate forecast events; any future public comparison should segment or label forecast horizon rather than treat those events as independent matches.
-4. The current public website is a transparent status shell. It does not yet render a useful historical performance dashboard or a full settled-forecast archive.
+4. The public website now includes a matched-sample archived-performance table. A full settled-forecast archive with fixture-level drill-down, forecast-horizon segmentation and calibration visualizations remains future work.
 5. Production operations still need alerting, backups/restore testing, source-failure monitoring, rate limiting/abuse controls and a documented rollback procedure.
 6. A final deployment review must verify the frontend API base URL and production CORS origin together. Local development defaults are not production configuration.
 
@@ -56,7 +56,7 @@ Do not enable public forecast publishing until all of the following are evidence
 
 ## Recommended finalization path
 
-1. Run the complete API unit suite and frontend production build locally in VS Code.
+1. Run the complete API unit suite and frontend production build locally in VS Code, and obtain a green combined GitHub Actions run for the latest branch head.
 2. Fix every failure and obtain a green GitHub Actions run for the exact branch head.
 3. Optimize repeated ML training and finish the public performance/archive views.
 4. Select and configure the production storage and hosting services; run staging integration tests first.
