@@ -113,13 +113,21 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         written = 0
         # Stay below Firestore's 500-write batch limit.
         for offset in range(0, len(matches), 400):
+            chunk = matches[offset:offset + 400]
+            documents = [
+                connection.collection("matches").document(match["match_id"])
+                for match in chunk
+            ]
+            existing_by_id = {
+                snapshot.id: snapshot for snapshot in connection.get_all(documents)
+                if snapshot.exists
+            }
             batch = connection.batch()
-            for match in matches[offset:offset + 400]:
-                document = connection.collection("matches").document(match["match_id"])
-                existing = document.get()
+            for match, document in zip(chunk, documents):
+                existing = existing_by_id.get(match["match_id"])
                 payload = dict(match)
                 payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
-                if existing.exists:
+                if existing is not None:
                     old_data = existing.to_dict() or {}
                     if payload.get("home_goals") is None:
                         payload["home_goals"] = old_data.get("home_goals")
