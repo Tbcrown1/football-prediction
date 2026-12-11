@@ -18,7 +18,7 @@ export default function App() {
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><Activity size={20}/></span> FPE<span className="brand-muted"> / ENGINE</span></a>
       <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a></nav>
-      <span className="live-pill"><i/> MODEL WORKSPACE</span>
+      <span className="live-pill"><i/> AUTONOMOUS MODEL</span>
     </header>
 
     <section className="hero">
