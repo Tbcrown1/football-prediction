@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from math import isfinite, log
 from datetime import datetime, timezone
 from typing import Any
 
@@ -124,7 +125,7 @@ def settled_forecast_performance(
 
     Per-family metrics use every valid snapshot for that family. The separate
     matched_sample section uses only snapshots containing valid probabilities
-    from all three families, preventing unequal coverage from masquerading as a
+    from all four families, preventing unequal coverage from masquerading as a
     head-to-head comparison. Competition results are suppressed below the
     configured minimum sample.
     """
