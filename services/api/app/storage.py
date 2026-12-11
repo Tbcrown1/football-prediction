@@ -1,0 +1,103 @@
+"""Small SQLite persistence layer for the autonomous ingestion pipeline."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DB = Path(os.getenv("FOOTBALL_DB_PATH", "data/football.sqlite3"))
+
+
+def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
+    path = Path(db_path) if db_path else DEFAULT_DB
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    return connection
+
+
+def initialize(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS matches (
+            match_id TEXT PRIMARY KEY,
+            competition TEXT NOT NULL,
+            season TEXT NOT NULL,
+            match_date TEXT NOT NULL,
+            kickoff_time TEXT,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            home_goals INTEGER,
+            away_goals INTEGER,
+            source TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (home_goals IS NULL OR home_goals >= 0),
+            CHECK (away_goals IS NULL OR away_goals >= 0)
+        );
+        CREATE INDEX IF NOT EXISTS idx_matches_comp_date
+            ON matches(competition, match_date);
+        CREATE INDEX IF NOT EXISTS idx_matches_teams_date
+            ON matches(home_team, away_team, match_date);
+        CREATE TABLE IF NOT EXISTS source_snapshots (
+            source_url TEXT PRIMARY KEY,
+            checksum TEXT NOT NULL,
+            fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            row_count INTEGER NOT NULL,
+            status TEXT NOT NULL
+        );
+        """
+    )
+    connection.commit()
+
+
+def save_source_snapshot(
+    connection: sqlite3.Connection, source_url: str, checksum: str,
+    row_count: int, status: str = "ok",
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO source_snapshots(source_url, checksum, row_count, status)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(source_url) DO UPDATE SET
+            checksum=excluded.checksum,
+            fetched_at=CURRENT_TIMESTAMP,
+            row_count=excluded.row_count,
+            status=excluded.status
+        """,
+        (source_url, checksum, row_count, status),
+    )
+    connection.commit()
+
+
+def upsert_matches(connection: sqlite3.Connection, matches: list[dict[str, Any]]) -> int:
+    if not matches:
+        return 0
+    before = connection.total_changes
+    connection.executemany(
+        """
+        INSERT INTO matches(
+            match_id, competition, season, match_date, kickoff_time,
+            home_team, away_team, home_goals, away_goals, source, source_url
+        ) VALUES (
+            :match_id, :competition, :season, :match_date, :kickoff_time,
+            :home_team, :away_team, :home_goals, :away_goals, :source, :source_url
+        )
+        ON CONFLICT(match_id) DO UPDATE SET
+            kickoff_time=excluded.kickoff_time,
+            home_goals=COALESCE(excluded.home_goals, matches.home_goals),
+            away_goals=COALESCE(excluded.away_goals, matches.away_goals),
+            source_url=excluded.source_url,
+            last_seen_at=CURRENT_TIMESTAMP
+        """,
+        matches,
+    )
+    connection.commit()
+    return connection.total_changes - before
+
+
+def count_matches(connection: sqlite3.Connection) -> int:
+    return int(connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
