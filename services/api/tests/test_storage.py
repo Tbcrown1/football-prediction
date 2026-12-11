@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.storage import connect, initialize, upsert_matches, count_matches
+from app.storage import connect, initialize, upsert_matches, count_matches, save_source_snapshot, source_health
 
 
 class StorageTests(unittest.TestCase):
@@ -26,6 +26,11 @@ class StorageTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(tuple(row), (2, 1))
             self.assertEqual(count_matches(connection), 1)
+            save_source_snapshot(connection, "https://example.test/data", "abc123", 1)
+            health = source_health(connection)
+            self.assertEqual(len(health), 1)
+            self.assertTrue(health[0]["fresh"])
+            self.assertEqual(health[0]["status"], "ok")
             connection.close()
 
 
