@@ -3,65 +3,71 @@ import unittest
 from app.model_governance import evaluate_promotion_eligibility
 
 
+def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
+            rolling_baseline=0.60, holdout_brier=0.54, holdout_baseline=0.60):
+    rolling = {
+        "chronological": True,
+        "same_day_results_excluded": True,
+        "baseline_brier_score": rolling_baseline,
+        "models": {
+            "candidate": {
+                "evaluated_matches": rolling_count,
+                "brier_score": rolling_brier,
+                "baseline_brier_score": rolling_baseline,
+                "log_loss": 0.95,
+            }
+        },
+    }
+    holdout = {
+        "chronological": True,
+        "same_day_results_excluded": True,
+        "holdout_matches": holdout_count,
+        "models": {
+            "candidate": {
+                "evaluated_matches": holdout_count,
+                "brier_score": holdout_brier,
+                "baseline_brier_score": holdout_baseline,
+                "log_loss": 0.94,
+            }
+        },
+    }
+    return rolling, holdout
+
+
 class ModelGovernanceTests(unittest.TestCase):
-    def test_insufficient_history_never_promotes(self):
-        report = {
-            "chronological": True,
-            "same_day_results_excluded": True,
-            "baseline_brier_score": 0.60,
-            "models": {
-                "poisson": {
-                    "evaluated_matches": 20,
-                    "brier_score": 0.40,
-                    "log_loss": 0.9,
-                }
-            },
-        }
-        result = evaluate_promotion_eligibility(report, minimum_matches=300)
+    def test_missing_holdout_never_promotes(self):
+        rolling, _ = reports()
+        result = evaluate_promotion_eligibility(rolling)
         self.assertFalse(result["eligible"])
         self.assertIsNone(result["promoted_model"])
 
-    def test_missing_chronology_never_promotes(self):
-        result = evaluate_promotion_eligibility({
-            "chronological": False,
-            "same_day_results_excluded": True,
-            "baseline_brier_score": 0.6,
-            "models": {},
-        })
+    def test_insufficient_rolling_history_never_promotes(self):
+        rolling, holdout = reports(rolling_count=20)
+        result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertFalse(result["eligible"])
 
-    def test_candidate_uses_its_own_matched_baseline(self):
-        report = {
-            "chronological": True,
-            "same_day_results_excluded": True,
-            "baseline_brier_score": 0.90,
-            "models": {
-                "model": {
-                    "evaluated_matches": 500,
-                    "brier_score": 0.55,
-                    "baseline_brier_score": 0.555,
-                    "log_loss": 0.9,
-                }
-            },
-        }
-        result = evaluate_promotion_eligibility(report, minimum_matches=300)
+    def test_insufficient_holdout_history_never_promotes(self):
+        rolling, holdout = reports(holdout_count=25)
+        result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertFalse(result["eligible"])
-        self.assertFalse(result["candidates"]["model"]["eligible"])
 
-    def test_promotes_only_model_passing_all_gates(self):
-        report = {
-            "chronological": True,
-            "same_day_results_excluded": True,
-            "baseline_brier_score": 0.60,
-            "models": {
-                "weak": {"evaluated_matches": 500, "brier_score": 0.61, "log_loss": 1.1},
-                "strong": {"evaluated_matches": 500, "brier_score": 0.55, "log_loss": 0.95},
-            },
-        }
-        result = evaluate_promotion_eligibility(report, minimum_matches=300)
+    def test_holdout_must_be_chronological(self):
+        rolling, holdout = reports()
+        holdout["chronological"] = False
+        result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
+        self.assertFalse(result["eligible"])
+
+    def test_candidate_must_beat_both_baselines(self):
+        rolling, holdout = reports(holdout_brier=0.60, holdout_baseline=0.60)
+        result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["candidates"]["candidate"]["eligible"])
+
+    def test_promotes_only_candidate_passing_both_gates(self):
+        rolling, holdout = reports()
+        result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertTrue(result["eligible"])
-        self.assertEqual(result["promoted_model"], "strong")
-        self.assertFalse(result["candidates"]["weak"]["eligible"])
+        self.assertEqual(result["promoted_model"], "candidate")
 
 
 if __name__ == "__main__":
