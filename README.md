@@ -96,3 +96,5 @@ SQLite remains the default for local development. The API and ingestion/evaluati
 ## Scheduled operation
 
 The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs factual data ingestion followed by model evaluation. It is designed to be triggered by Cloud Scheduler. Publishing is still disabled. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
+
+The public dashboard displays data-source freshness, model-evaluation status and whether forecast publishing is enabled. It does not expose administrative controls or manual prediction editing.
