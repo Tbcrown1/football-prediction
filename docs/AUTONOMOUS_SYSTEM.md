@@ -71,3 +71,14 @@ The candidate set also includes a dependency-free multinomial logistic-regressio
 SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
 
 For fair comparison, each candidate's Brier score is compared with a historical-frequency baseline computed on that candidate's exact evaluated fixture sample. Models that cannot forecast a fixture are not scored on it. The logistic model is retrained at the first observed fixture date of each competition/month and held fixed for that month; its feature vectors still use only results available before each individual fixture date.
+
+## Independent chronological holdout and calibration
+
+The evaluator now reports two separate views:
+- Rolling-origin candidate comparison across the eligible historical timeline.
+- A final holdout segment selected by unique match dates (default 80% earlier dates / 20% later dates). All matches on a calendar date stay together, and each holdout forecast uses only completed results strictly before its target date.
+
+For Poisson, Dixon–Coles and Elo, the holdout report includes Brier score, log loss, 1X2 outcome accuracy, exact-score hit rate where applicable, and one-vs-rest reliability bins with expected calibration error. Calibration bins are descriptive diagnostics, not a guarantee that probabilities are calibrated.
+
+Promotion now requires at least 300 evaluated matches in BOTH rolling and holdout samples, valid Brier/log-loss metrics, and at least 1% Brier improvement over each candidate's own matched baseline in both samples. A missing or insufficient holdout blocks promotion. Even a passing gate does not automatically enable public publishing; the API publishing flag remains hard-disabled pending a separately reviewed publication workflow.
+
