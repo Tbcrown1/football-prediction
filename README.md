@@ -1,25 +1,39 @@
-# Football Prediction Engine
+# Football Prediction AI
 
-A data-driven football forecasting platform. The engine generates its own match probabilities and scoreline estimates from fixture, team, rating and historical match data. It does **not** ingest predictions or predicted scorelines from other prediction websites.
+An autonomous football forecasting platform. It collects permitted public football facts, builds its own match database, evaluates independent statistical and machine-learning models, and publishes only forecasts that pass data-quality and model-validation gates.
 
 ## Product scope
 
-- Daily shortlist of up to 10 fixtures, ranked by model suitability and forecast confidence.
-- Exact-score probability distributions, 1X2 probabilities, expected goals, totals and both-teams-to-score probabilities.
-- Public prediction history with immutable published snapshots and transparent results.
-- Admin workflow for data review, model runs and controlled publishing.
-- Model evaluation using chronological backtests, calibration and versioned model artifacts.
+- Autonomous collection of public fixtures and historical results.
+- Independent match modelling; no copied predictions, tips or scorelines from rival prediction websites.
+- Up to 10 daily exact-score forecasts, but fewer or none when the evidence is insufficient.
+- 1X2 probabilities, expected goals, scoreline distributions, goal totals and BTTS.
+- Immutable forecast history and separate actual-result reconciliation.
+- Chronological backtesting, calibration, model versioning and public performance reporting.
+- No administrator dashboard, manual match selection or manual forecast publishing.
 
 ## Architecture
 
-- `apps/web`: React + TypeScript + Vite public site and admin UI.
-- `services/api`: Python + FastAPI API and forecasting domain.
-- Firebase: Firestore persistence and Hosting; scheduled execution can be added with Cloud Scheduler / Cloud Run Jobs.
-- Data ingestion is isolated from forecasting. External match data providers supply facts (fixtures, results, team data), never third-party predictions.
+- `apps/web`: React + TypeScript + Vite public website.
+- `services/api`: Python + FastAPI, ingestion, storage and forecasting services.
+- `services/api/app/ingestion`: adapters for permitted public factual football datasets.
+- `services/api/app/models`: independent statistical model primitives.
+- Development persistence: SQLite with source provenance and checksums.
+- Production target: Cloud Run services/jobs, Cloud Scheduler and a persistent hosted database.
+
+## Data-source policy
+
+The initial adapter uses OpenFootball datasets released under CC0/public-domain terms:
+- `openfootball/football.json` for JSON fixtures and results in selected major European leagues.
+- `openfootball/world` for Football.TXT datasets, including historical Nigerian league seasons.
+
+The source repositories are community-maintained, not guaranteed live-score services. The system records source freshness and coverage and must not publish from stale or incomplete data. The free Football-Data.co.uk CSV archive is intentionally excluded from automated AI training because its published fair-use notice disallows commercial/AI training projects using automated bots or scrapers.
 
 ## Repository status
 
-This repository starts with a development scaffold. Forecast quality is **not yet validated**. Do not present sample/demo predictions as betting advice or as proven model output. Production readiness requires a licensed, reliable data source, historical backtesting, calibration, security review, monitoring and a configured Firebase project.
+This is an evolving development implementation, not a production-ready or accuracy-validated prediction service. The first autonomous ingestion adapter and local SQLite persistence are being added on the `autonomous-ai-pipeline` branch. Forecast publishing remains disabled until data freshness, chronological backtesting, calibration and model-quality gates are implemented and passed.
+
+Never present demo forecasts as proven performance or guaranteed outcomes.
 
 ## Development
 
@@ -30,7 +44,7 @@ npm install
 npm run dev
 ```
 
-### API
+### API and ingestion
 ```bash
 cd services/api
 python -m venv .venv
@@ -39,17 +53,20 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-API docs are available at `/docs` when the API is running.
+Run the local public-data ingestion job:
+```bash
+cd services/api
+python -m app.jobs.daily_pipeline
+```
 
-## Configuration
+The local database defaults to `services/api/data/football.sqlite3` when run from the API folder. Set `FOOTBALL_DB_PATH` to override it.
 
-Copy `.env.example` to `.env` where needed. Never commit service-account keys, API tokens, private keys or production secrets.
+Run tests:
+```bash
+cd services/api
+PYTHONPATH=. python -m unittest discover -s tests -v
+```
 
-## Roadmap
+## Production prerequisites
 
-1. Connect and validate a football data provider.
-2. Build historical data ingestion and team-strength features.
-3. Implement and backtest Dixon–Coles / Poisson and Elo baselines.
-4. Add probability calibration and model comparison.
-5. Build admin review and daily publishing workflow.
-6. Deploy to Firebase / Cloud Run after project credentials and billing configuration are supplied.
+A production deployment still requires a persistent database, a scheduler, monitoring, source-health alerts, security review and a configured hosting project. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
