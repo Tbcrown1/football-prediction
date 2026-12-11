@@ -161,3 +161,44 @@ def select_unique_upcoming(
                                              excluded_invalid),
     }
     return selected, audit
+
+def unique_completed_history(matches: Iterable[Any]) -> list[dict[str, Any]]:
+    """Return one trustworthy completed row per fixture identity.
+
+    Repeated identical scores are collapsed. Conflicting scores, mixed
+    scheduled/settled records, malformed scores and invalid identities are
+    excluded so duplicate ingestion cannot overweight model training.
+    """
+    rows = list(matches)
+    groups: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
+    for row in rows:
+        key = fixture_key(row)
+        if key is not None:
+            groups[key].append(row)
+
+    result = []
+    for group in groups.values():
+        scores = set()
+        invalid = False
+        for row in group:
+            hg, ag = _get(row, "home_goals"), _get(row, "away_goals")
+            if hg is None and ag is None:
+                invalid = True
+                break
+            if not isinstance(hg, int) or not isinstance(ag, int) or hg < 0 or ag < 0:
+                invalid = True
+                break
+            scores.add((hg, ag))
+        if invalid or len(scores) != 1:
+            continue
+        row = group[0]
+        result.append(dict(row) if isinstance(row, dict) else {
+            field: _get(row, field) for field in (
+                "match_id", "competition", "season", "match_date", "kickoff_time",
+                "home_team", "away_team", "home_goals", "away_goals"
+            )
+        })
+    return sorted(result, key=lambda row: (
+        row.get("match_date", ""), row.get("competition", ""),
+        row.get("home_team", ""), row.get("away_team", "")
+    ))
