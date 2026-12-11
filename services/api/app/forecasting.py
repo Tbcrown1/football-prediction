@@ -108,8 +108,10 @@ def forecast_fixture(
     *,
     min_team_matches: int = 5,
     dixon_coles_rho: float = -0.08,
+    ml_model: dict[str, Any] | None = None,
+    fit_ml: bool = True,
 ) -> dict[str, Any] | None:
-    """Generate separate Poisson, Dixon-Coles and Elo model outputs."""
+    """Generate separate Poisson, Dixon-Coles, Elo and optional ML outputs."""
     rows = list(history)
     rates = estimate_goal_rates(
         fixture, rows, min_team_matches=min_team_matches
@@ -125,8 +127,10 @@ def forecast_fixture(
     poisson = _forecast_from_matrix(poisson_matrix)
     dixon_coles = _forecast_from_matrix(dc_matrix)
     elo = elo_outcome_probabilities(fixture, rows)
-    ml_model = fit_ml_model(rows, _value(fixture, "competition"))
-    ml = ml_probabilities(fixture, rows, ml_model)
+    candidate_ml_model = (
+        fit_ml_model(rows, _value(fixture, "competition")) if fit_ml else ml_model
+    )
+    ml = ml_probabilities(fixture, rows, candidate_ml_model)
 
     return {
         "fixture_id": _value(fixture, "match_id"),
