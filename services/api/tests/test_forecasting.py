@@ -1,6 +1,9 @@
 import unittest
 
-from app.forecasting import completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest
+from app.forecasting import (
+    completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest,
+)
+from app.models.elo import outcome_probabilities, ratings_before
 
 
 def make_match(match_id, day, home, away, hg, ag, competition="Test League"):
@@ -25,21 +28,48 @@ class ForecastingTests(unittest.TestCase):
         self.assertEqual(len(prior), 12)
         self.assertIsNone(estimate_goal_rates(target, self.history, min_team_matches=7))
 
-    def test_forecast_uses_prior_results(self):
+    def test_forecast_contains_separate_model_outputs(self):
         target = make_match("target", "2025-08-08", "Home FC", "Away FC", None, None)
         forecast = forecast_fixture(target, self.history, min_team_matches=5)
         self.assertIsNotNone(forecast)
         self.assertGreater(forecast["expected_home_goals"], 0)
+        for name in ("poisson", "dixon_coles"):
+            model = forecast[name]
+            self.assertAlmostEqual(
+                model["home_win"] + model["draw"] + model["away_win"], 1.0, places=6
+            )
+            self.assertIn("-", model["most_likely_score"])
+            self.assertAlmostEqual(
+                sum(row["probability"] for row in model["score_probabilities"]), 1.0, places=6
+            )
+        self.assertIsNotNone(forecast["elo"])
         self.assertAlmostEqual(
-            forecast["home_win"] + forecast["draw"] + forecast["away_win"], 1.0, places=6
+            forecast["elo"]["home_win"] + forecast["elo"]["draw"] + forecast["elo"]["away_win"],
+            1.0, places=6
         )
-        self.assertIn("-", forecast["most_likely_score"])
 
-    def test_backtest_is_chronological_and_skips_insufficient_history(self):
+    def test_elo_ignores_same_day_and_future_results(self):
+        target = make_match("target", "2025-08-08", "Home FC", "Away FC", None, None)
+        future = make_match("future", "2025-08-09", "Home FC", "Away FC", 0, 9)
+        ratings_a, _ = ratings_before(self.history, "Test League", "2025-08-08")
+        ratings_b, _ = ratings_before(self.history + [future], "Test League", "2025-08-08")
+        self.assertEqual(ratings_a, ratings_b)
+        probabilities = outcome_probabilities(target, self.history)
+        self.assertIsNotNone(probabilities)
+        self.assertAlmostEqual(
+            probabilities["home_win"] + probabilities["draw"] + probabilities["away_win"],
+            1.0, places=6
+        )
+
+    def test_backtest_reports_independent_models(self):
         report = chronological_backtest(self.history, min_team_matches=2)
         self.assertTrue(report["chronological"])
-        self.assertGreaterEqual(report["evaluated_matches"], 0)
-        self.assertEqual(report["model_version"], "poisson-baseline-0.1")
+        self.assertTrue(report["same_day_results_excluded"])
+        self.assertEqual(
+            set(report["models"]), {"poisson", "dixon_coles", "elo"}
+        )
+        self.assertEqual(report["model_version"], "candidate-comparison-0.2")
+        self.assertIsNotNone(report["baseline_brier_score"])
 
 
 if __name__ == "__main__":
