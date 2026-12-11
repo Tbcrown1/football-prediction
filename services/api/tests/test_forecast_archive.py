@@ -1,0 +1,74 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.forecast_archive import (
+    forecast_id, initialize_archive, save_forecast_snapshots,
+    list_forecast_snapshots, settled_forecast_performance,
+)
+from app.storage import connect, initialize, upsert_matches
+
+
+class ForecastArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.connection = connect(Path(self.tmp.name) / "archive.sqlite3")
+        initialize(self.connection)
+        initialize_archive(self.connection)
+
+    def tearDown(self):
+        self.connection.close()
+        self.tmp.cleanup()
+
+    def record(self):
+        forecast = {
+            "poisson": {
+                "most_likely_score": "2-1",
+                "home_win": 0.6, "draw": 0.25, "away_win": 0.15,
+            }
+        }
+        return {
+            "forecast_id": forecast_id("fixture-1", "model-1", "2026-12-11"),
+            "match_id": "fixture-1",
+            "model_version": "model-1",
+            "forecast_date": "2026-12-11",
+            "kickoff_time": "18:00",
+            "competition": "Test League",
+            "home_team": "Alpha",
+            "away_team": "Beta",
+            "generated_at": "2026-12-11T00:00:00+00:00",
+            "publication_status": "candidate",
+            "forecast": forecast,
+        }
+
+    def test_snapshots_are_immutable_and_idempotent(self):
+        original = self.record()
+        self.assertEqual(save_forecast_snapshots(self.connection, [original]), 1)
+        changed = self.record()
+        changed["forecast"] = {"poisson": {"most_likely_score": "0-0"}}
+        self.assertEqual(save_forecast_snapshots(self.connection, [changed]), 0)
+        stored = list_forecast_snapshots(self.connection)
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["forecast"]["poisson"]["most_likely_score"], "2-1")
+
+    def test_results_are_joined_without_mutating_forecast(self):
+        record = self.record()
+        save_forecast_snapshots(self.connection, [record])
+        match = {
+            "match_id": "fixture-1", "competition": "Test League", "season": "2026",
+            "match_date": "2026-12-12", "kickoff_time": "18:00",
+            "home_team": "Alpha", "away_team": "Beta",
+            "home_goals": 2, "away_goals": 1,
+            "source": "test", "source_url": "https://example.test",
+        }
+        upsert_matches(self.connection, [match])
+        report = settled_forecast_performance(self.connection)
+        self.assertEqual(report["forecast_count"], 1)
+        self.assertEqual(report["models"]["model-1"]["exact_score_hits"], 1)
+        stored = list_forecast_snapshots(self.connection)
+        self.assertEqual(stored[0]["forecast"]["poisson"]["most_likely_score"], "2-1")
+
+
+if __name__ == "__main__":
+    unittest.main()
