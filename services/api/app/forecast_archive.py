@@ -117,20 +117,27 @@ def list_forecast_snapshots(connection, *, limit: int = 100) -> list[dict[str, A
     return result
 
 
-def settled_forecast_performance(connection) -> dict[str, Any]:
-    """Score immutable archived model outputs against settled factual results.
+def settled_forecast_performance(
+    connection, *, minimum_competition_sample: int = 30
+) -> dict[str, Any]:
+    """Evaluate immutable forecast snapshots; descriptive only, never promotes models.
 
-    Model-family metrics are calculated on the same fixture set when all three
-    candidate families are present. SQLite only: Firestore joins remain explicitly
-    unsupported until an equivalent indexed/materialized evaluator is implemented.
+    Per-family metrics use every valid snapshot for that family. The separate
+    matched_sample section uses only snapshots containing valid probabilities
+    from all three families, preventing unequal coverage from masquerading as a
+    head-to-head comparison. Competition results are suppressed below the
+    configured minimum sample.
     """
     if not isinstance(connection, sqlite3.Connection):
-        return {"evaluated": False, "reason": "Firestore performance evaluation is not implemented."}
+        return {
+            "evaluated": False,
+            "reason": "Firestore performance evaluation is not implemented.",
+        }
 
     rows = connection.execute(
         """
-        SELECT f.forecast_id, f.model_version, f.competition, f.forecast_json,
-               m.home_goals, m.away_goals
+        SELECT f.forecast_id, f.match_id, f.model_version, f.competition,
+               f.forecast_json, m.home_goals, m.away_goals
         FROM forecast_archive AS f
         JOIN matches AS m ON m.match_id = f.match_id
         WHERE m.home_goals IS NOT NULL AND m.away_goals IS NOT NULL
@@ -139,67 +146,43 @@ def settled_forecast_performance(connection) -> dict[str, Any]:
     ).fetchall()
 
     families = ("poisson", "dixon_coles", "elo")
-    scored: dict[str, dict[str, Any]] = {
-        name: {"count": 0, "brier": [], "log_loss": [], "outcome_hits": 0,
-               "exact_hits": 0, "actual_score_log_loss": [], "calibration": [[], [], []]}
-        for name in families
-    }
-    matched_fixture_count = 0
-    version_counts: dict[str, int] = {}
 
-    def outcome_index(home: int, away: int) -> int:
-        return 0 if home > away else 1 if home == away else 2
+    def new_metrics():
+        return {
+            "count": 0, "brier": [], "log_loss": [], "outcome_hits": 0,
+            "exact_hits": 0, "actual_score_log_loss": [],
+            "calibration": [[], [], []],
+        }
 
-    for row in rows:
-        forecast = json.loads(row["forecast_json"])
-        actual_home, actual_away = int(row["home_goals"]), int(row["away_goals"])
-        actual = outcome_index(actual_home, actual_away)
-        actual_score = f"{actual_home}-{actual_away}"
-        present = []
-        for family in families:
-            model = forecast.get(family)
-            if not isinstance(model, dict):
-                continue
-            try:
-                probs = [float(model[key]) for key in ("home_win", "draw", "away_win")]
-            except (KeyError, TypeError, ValueError):
-                continue
-            if (any(not 0.0 <= p <= 1.0 for p in probs)
-                    or abs(sum(probs) - 1.0) > 1e-5):
-                continue
-            present.append(family)
-            metrics = scored[family]
-            metrics["count"] += 1
-            metrics["brier"].append(sum(
-                (p - (1.0 if index == actual else 0.0)) ** 2
-                for index, p in enumerate(probs)
-            ))
-            metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
-            metrics["outcome_hits"] += max(range(3), key=lambda index: probs[index]) == actual
-            for index, probability in enumerate(probs):
-                metrics["calibration"][index].append(
-                    (probability, 1.0 if index == actual else 0.0)
-                )
+    def add_result(metrics, model, probabilities, actual, actual_score, actual_home, actual_away, family):
+        metrics["count"] += 1
+        metrics["brier"].append(sum(
+            (p - (1.0 if index == actual else 0.0)) ** 2
+            for index, p in enumerate(probabilities)
+        ))
+        metrics["log_loss"].append(-log(max(probabilities[actual], 1e-15)))
+        metrics["outcome_hits"] += int(max(range(3), key=lambda index: probabilities[index]) == actual)
+        for index, probability in enumerate(probabilities):
+            metrics["calibration"][index].append(
+                (probability, 1.0 if index == actual else 0.0)
+            )
+        if family in ("poisson", "dixon_coles"):
+            metrics["exact_hits"] += int(model.get("most_likely_score") == actual_score)
+            score_rows = model.get("score_probabilities")
+            if isinstance(score_rows, list):
+                actual_probability = 0.0
+                for item in score_rows:
+                    try:
+                        if int(item["home_goals"]) == actual_home and int(item["away_goals"]) == actual_away:
+                            candidate = float(item["probability"])
+                            if isfinite(candidate) and 0.0 <= candidate <= 1.0:
+                                actual_probability = candidate
+                            break
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                metrics["actual_score_log_loss"].append(-log(max(actual_probability, 1e-15)))
 
-            if family in ("poisson", "dixon_coles"):
-                metrics["exact_hits"] += model.get("most_likely_score") == actual_score
-                score_rows = model.get("score_probabilities")
-                if isinstance(score_rows, list):
-                    actual_probability = next((
-                        float(item["probability"]) for item in score_rows
-                        if int(item["home_goals"]) == actual_home
-                        and int(item["away_goals"]) == actual_away
-                    ), 0.0)
-                    metrics["actual_score_log_loss"].append(
-                        -log(max(actual_probability, 1e-15))
-                    )
-        if len(present) == len(families):
-            matched_fixture_count += 1
-        version = row["model_version"]
-        version_counts[version] = version_counts.get(version, 0) + 1
-
-    models = {}
-    for family, metrics in scored.items():
+    def summarize(metrics):
         count = metrics["count"]
         calibration = {}
         for index, label in enumerate(("home_win", "draw", "away_win")):
@@ -207,8 +190,10 @@ def settled_forecast_performance(connection) -> dict[str, Any]:
             bins = []
             for bin_index in range(10):
                 lower, upper = bin_index / 10, (bin_index + 1) / 10
-                selected = [pair for pair in pairs if lower <= pair[0] < upper
-                            or (bin_index == 9 and pair[0] == 1.0)]
+                selected = [
+                    pair for pair in pairs
+                    if lower <= pair[0] < upper or (bin_index == 9 and pair[0] == 1.0)
+                ]
                 if selected:
                     bins.append({
                         "lower": lower, "upper": upper, "count": len(selected),
@@ -216,13 +201,13 @@ def settled_forecast_performance(connection) -> dict[str, Any]:
                         "observed_frequency": sum(p[1] for p in selected) / len(selected),
                     })
             calibration[label] = {"bins": bins}
-        models[family] = {
+        return {
             "evaluated_matches": count,
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
-            "exact_score_hits": metrics["exact_hits"] if family != "elo" else None,
-            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family != "elo" else None,
+            "exact_score_hits": metrics["exact_hits"] if count else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count else None,
             "actual_score_log_loss": (
                 sum(metrics["actual_score_log_loss"]) / len(metrics["actual_score_log_loss"])
                 if metrics["actual_score_log_loss"] else None
@@ -230,18 +215,99 @@ def settled_forecast_performance(connection) -> dict[str, Any]:
             "calibration": calibration,
         }
 
+    overall = {family: new_metrics() for family in families}
+    matched = {family: new_metrics() for family in families}
+    by_competition: dict[str, dict[str, dict[str, Any]]] = {}
+    matched_count = 0
+    version_counts: dict[str, int] = {}
+    invalid_probability_count = 0
+
+    for row in rows:
+        forecast = json.loads(row["forecast_json"])
+        actual_home, actual_away = int(row["home_goals"]), int(row["away_goals"])
+        actual = 0 if actual_home > actual_away else 1 if actual_home == actual_away else 2
+        actual_score = f"{actual_home}-{actual_away}"
+        valid = {}
+
+        for family in families:
+            model = forecast.get(family)
+            if not isinstance(model, dict):
+                continue
+            try:
+                probabilities = [float(model[key]) for key in ("home_win", "draw", "away_win")]
+            except (KeyError, TypeError, ValueError):
+                invalid_probability_count += 1
+                continue
+            if (
+                any(not isfinite(p) or not 0.0 <= p <= 1.0 for p in probabilities)
+                or abs(sum(probabilities) - 1.0) > 1e-5
+            ):
+                invalid_probability_count += 1
+                continue
+            valid[family] = (model, probabilities)
+            add_result(
+                overall[family], model, probabilities, actual, actual_score,
+                actual_home, actual_away, family,
+            )
+
+        competition = row["competition"] or "Unknown"
+        if competition not in by_competition:
+            by_competition[competition] = {family: new_metrics() for family in families}
+        for family, (model, probabilities) in valid.items():
+            add_result(
+                by_competition[competition][family], model, probabilities, actual,
+                actual_score, actual_home, actual_away, family,
+            )
+
+        if len(valid) == len(families):
+            matched_count += 1
+            for family, (model, probabilities) in valid.items():
+                add_result(
+                    matched[family], model, probabilities, actual, actual_score,
+                    actual_home, actual_away, family,
+                )
+
+        version = row["model_version"]
+        version_counts[version] = version_counts.get(version, 0) + 1
+
+    competition_report = {}
+    for competition, family_metrics in sorted(by_competition.items()):
+        common_count = min(metrics["count"] for metrics in family_metrics.values())
+        if common_count < minimum_competition_sample:
+            competition_report[competition] = {
+                "withheld": True,
+                "reason": f"Fewer than {minimum_competition_sample} valid forecasts; sample too small.",
+                "available_family_samples": {
+                    family: metrics["count"] for family, metrics in family_metrics.items()
+                },
+            }
+        else:
+            competition_report[competition] = {
+                "withheld": False,
+                "models": {
+                    family: summarize(metrics) for family, metrics in family_metrics.items()
+                },
+                "note": "Family samples may differ; use matched_sample for direct comparison.",
+            }
+
     return {
         "evaluated": True,
         "settled_forecast_count": len(rows),
-        "matched_fixture_count_all_families": matched_fixture_count,
+        "invalid_model_probability_records": invalid_probability_count,
+        "matched_fixture_count_all_families": matched_count,
+        "models": {family: summarize(metrics) for family, metrics in overall.items()},
+        "matched_sample": {
+            "evaluated_forecast_count": matched_count,
+            "models": {family: summarize(metrics) for family, metrics in matched.items()},
+            "comparison_warning": "These metrics use only forecast snapshots with valid probabilities from every candidate family.",
+        },
+        "competition_breakdown": competition_report,
+        "minimum_competition_sample": minimum_competition_sample,
         "model_versions": version_counts,
-        "models": models,
-        "sample_size_warning": (
-            "Descriptive only; small samples are not evidence of model superiority."
-        ),
+        "sample_size_warning": "Descriptive only; small samples do not establish model superiority.",
         "note": (
-            "Brier and log loss use 1X2 probabilities. Actual-score log loss is reported "
-            "only where a stored score probability matrix is available. These metrics "
-            "do not promote a model or enable publication."
+            "Brier and log loss use 1X2 probabilities. Actual-score log loss is available "
+            "only where a stored score matrix exists. This report never promotes a model "
+            "or enables publication. Firestore joins are not implemented."
         ),
     }
