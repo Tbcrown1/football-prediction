@@ -1,5 +1,8 @@
 import unittest
-from app.data_quality import audit_match_data, select_unique_upcoming, unique_completed_history
+from app.data_quality import (
+    audit_match_data, filter_fresh_source_fixtures, rank_fixtures_by_history,
+    select_unique_upcoming, unique_completed_history,
+)
 
 
 def fixture(match_id, *, date="2026-12-12", home="Alpha FC", away="Beta FC",
@@ -71,6 +74,49 @@ class FixtureDataQualityTests(unittest.TestCase):
             fixture("settled", hg=1, ag=0),
         ]
         self.assertEqual(unique_completed_history(rows), [])
+
+
+    def test_stale_and_unknown_source_fixtures_are_filtered(self):
+        fresh = fixture("fresh")
+        fresh["source_url"] = "https://example.test/fresh.json"
+        stale = fixture("stale", home="Gamma FC")
+        stale["source_url"] = "https://example.test/stale.json"
+        eligible, report = filter_fresh_source_fixtures(
+            [fresh, stale],
+            [
+                {"source_url": "https://example.test/fresh.json", "fresh": True},
+                {"source_url": "https://example.test/stale.json", "fresh": False},
+            ],
+        )
+        self.assertEqual([row["match_id"] for row in eligible], ["fresh"])
+        self.assertEqual(report["fixture_records_with_stale_or_unknown_source"], 1)
+        self.assertFalse(report["blocked"])
+
+    def test_no_fresh_sources_blocks_all_fixture_candidates(self):
+        row = fixture("stale")
+        row["source_url"] = "https://example.test/stale.json"
+        eligible, report = filter_fresh_source_fixtures(
+            [row], [{"source_url": row["source_url"], "fresh": False}]
+        )
+        self.assertEqual(eligible, [])
+        self.assertTrue(report["blocked"])
+
+    def test_fixtures_rank_by_strongest_pre_match_team_sample(self):
+        history = []
+        for index in range(8):
+            history.append(fixture(
+                f"home-{index}", date=f"2026-10-{index + 1:02d}",
+                home="Alpha FC", away=f"Opponent {index}", hg=1, ag=0,
+            ))
+            history.append(fixture(
+                f"away-{index}", date=f"2026-10-{index + 1:02d}",
+                home=f"Opponent B{index}", away="Beta FC", hg=0, ag=1,
+            ))
+        strong = fixture("strong", date="2026-12-20", home="Alpha FC", away="Beta FC")
+        weak = fixture("weak", date="2026-12-20", home="New FC", away="New Away FC")
+        ranked = rank_fixtures_by_history([weak, strong], history)
+        self.assertEqual(ranked[0]["match_id"], "strong")
+
 
 
 if __name__ == "__main__":
