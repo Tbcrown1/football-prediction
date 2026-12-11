@@ -125,6 +125,8 @@ def forecast_fixture(
     poisson = _forecast_from_matrix(poisson_matrix)
     dixon_coles = _forecast_from_matrix(dc_matrix)
     elo = elo_outcome_probabilities(fixture, rows)
+    ml_model = fit_ml_model(rows, _value(fixture, "competition"))
+    ml = ml_probabilities(fixture, rows, ml_model)
 
     return {
         "fixture_id": _value(fixture, "match_id"),
@@ -137,9 +139,10 @@ def forecast_fixture(
         "poisson": poisson,
         "dixon_coles": dixon_coles,
         "elo": elo,
+        "ml_logistic": ml,
         # The public-facing baseline remains explicitly Poisson until weights
         # are learned and validated on a separate chronological calibration set.
-        "model_version": "poisson-dixon-coles-elo-candidates-0.2",
+        "model_version": "poisson-dixon-coles-elo-ml-candidates-0.3",
     }
 
 
