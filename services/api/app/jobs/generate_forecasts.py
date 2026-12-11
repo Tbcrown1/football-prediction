@@ -6,6 +6,7 @@ import logging
 
 from app.forecast_archive import forecast_id, initialize_archive, save_forecast_snapshots
 from app.forecasting import forecast_fixture
+from app.data_quality import select_unique_upcoming
 from app.storage import connect, initialize, load_matches
 
 logger = logging.getLogger("football-forecast-generation")
@@ -23,19 +24,9 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
             row for row in matches
             if row.get("home_goals") is not None and row.get("away_goals") is not None
         ]
-        upcoming = [
-            row for row in matches
-            if row.get("match_date") and row["match_date"] > forecast_date
-            and row.get("home_goals") is None and row.get("away_goals") is None
-            and row.get("match_id") and row.get("home_team") and row.get("away_team")
-        ]
-        upcoming.sort(key=lambda row: (
-            row.get("match_date", ""),
-            row.get("kickoff_time") or "99:99",
-            row.get("competition", ""),
-            row.get("home_team", ""),
-            row.get("away_team", ""),
-        ))
+        upcoming, data_quality = select_unique_upcoming(
+            matches, forecast_date=forecast_date
+        )
 
         records = []
         skipped = []
@@ -69,6 +60,7 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
         return {
             "forecast_date": forecast_date,
             "upcoming_fixtures_found": len(upcoming),
+            "data_quality": data_quality,
             "candidate_forecasts_generated": len(records),
             "new_snapshots_inserted": inserted,
             "skipped_for_insufficient_history": skipped,
