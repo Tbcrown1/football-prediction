@@ -11,7 +11,15 @@ from typing import Any
 DEFAULT_DB = Path(os.getenv("FOOTBALL_DB_PATH", "data/football.sqlite3"))
 
 
-def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
+def connect(db_path: str | Path | None = None):
+    if os.getenv("FOOTBALL_STORAGE_BACKEND", "sqlite").lower() == "firestore":
+        try:
+            from google.cloud import firestore
+        except ImportError as exc:
+            raise RuntimeError(
+                "Firestore backend selected but google-cloud-firestore is not installed."
+            ) from exc
+        return firestore.Client()
     path = Path(db_path) if db_path else DEFAULT_DB
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -20,7 +28,10 @@ def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
     return connection
 
 
-def initialize(connection: sqlite3.Connection) -> None:
+def initialize(connection) -> None:
+    if not isinstance(connection, sqlite3.Connection):
+        # Firestore is schemaless; collection documents are created on first write.
+        return
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS matches (
@@ -64,9 +75,21 @@ def initialize(connection: sqlite3.Connection) -> None:
 
 
 def save_source_snapshot(
-    connection: sqlite3.Connection, source_url: str, checksum: str,
+    connection, source_url: str, checksum: str,
     row_count: int, status: str = "ok",
 ) -> None:
+    if not isinstance(connection, sqlite3.Connection):
+        from google.cloud import firestore
+        from hashlib import sha256
+        document_id = sha256(source_url.encode("utf-8")).hexdigest()
+        connection.collection("source_snapshots").document(document_id).set({
+            "source_url": source_url,
+            "checksum": checksum,
+            "fetched_at": firestore.SERVER_TIMESTAMP,
+            "row_count": row_count,
+            "status": status,
+        })
+        return
     connection.execute(
         """
         INSERT INTO source_snapshots(source_url, checksum, row_count, status)
@@ -82,9 +105,24 @@ def save_source_snapshot(
     connection.commit()
 
 
-def upsert_matches(connection: sqlite3.Connection, matches: list[dict[str, Any]]) -> int:
+def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
     if not matches:
         return 0
+    if not isinstance(connection, sqlite3.Connection):
+        from google.cloud import firestore
+        written = 0
+        # Stay below Firestore's 500-write batch limit.
+        for offset in range(0, len(matches), 400):
+            batch = connection.batch()
+            for match in matches[offset:offset + 400]:
+                document = connection.collection("matches").document(match["match_id"])
+                payload = dict(match)
+                payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
+                payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
+                batch.set(document, payload, merge=True)
+                written += 1
+            batch.commit()
+        return written
     before = connection.total_changes
     connection.executemany(
         """
@@ -108,15 +146,38 @@ def upsert_matches(connection: sqlite3.Connection, matches: list[dict[str, Any]]
     return connection.total_changes - before
 
 
-def count_matches(connection: sqlite3.Connection) -> int:
+def count_matches(connection) -> int:
+    if not isinstance(connection, sqlite3.Connection):
+        return sum(1 for _ in connection.collection("matches").stream())
     return int(connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
 
 
 def source_health(
-    connection: sqlite3.Connection, *, max_age_hours: float = 72.0
+    connection, *, max_age_hours: float = 72.0
 ) -> list[dict[str, Any]]:
     """Return per-source freshness; freshness is not the same as completeness."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if not isinstance(connection, sqlite3.Connection):
+        results = []
+        for document in connection.collection("source_snapshots").stream():
+            row = document.to_dict()
+            fetched_at = row.get("fetched_at")
+            if fetched_at is None:
+                age_hours = float("inf")
+            else:
+                if fetched_at.tzinfo is not None:
+                    fetched_at = fetched_at.astimezone(timezone.utc).replace(tzinfo=None)
+                age_hours = max(0.0, (now - fetched_at).total_seconds() / 3600)
+            results.append({
+                "source_url": row.get("source_url"),
+                "fetched_at": fetched_at.isoformat() if fetched_at else None,
+                "row_count": row.get("row_count", 0),
+                "status": row.get("status", "unknown"),
+                "age_hours": round(age_hours, 2) if age_hours != float("inf") else None,
+                "fresh": row.get("status") == "ok" and age_hours <= max_age_hours,
+                "checksum": row.get("checksum", ""),
+            })
+        return sorted(results, key=lambda item: item["source_url"] or "")
     rows = connection.execute(
         """
         SELECT source_url, checksum, fetched_at, row_count, status
@@ -142,7 +203,14 @@ def source_health(
 
 
 
-def load_matches(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+def load_matches(connection) -> list[dict[str, Any]]:
+    if not isinstance(connection, sqlite3.Connection):
+        rows = [doc.to_dict() for doc in connection.collection("matches").stream()]
+        rows.sort(key=lambda row: (
+            row.get("match_date", ""), row.get("competition", ""),
+            row.get("home_team", ""), row.get("away_team", "")
+        ))
+        return rows
     rows = connection.execute(
         """
         SELECT match_id, competition, season, match_date, kickoff_time,
@@ -155,11 +223,20 @@ def load_matches(connection: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def save_model_evaluation(
-    connection: sqlite3.Connection,
+    connection,
     match_count: int,
     report: dict[str, Any],
     governance: dict[str, Any],
 ) -> None:
+    if not isinstance(connection, sqlite3.Connection):
+        from google.cloud import firestore
+        connection.collection("model_evaluations").add({
+            "created_at": firestore.SERVER_TIMESTAMP,
+            "match_count": match_count,
+            "report": report,
+            "governance": governance,
+        })
+        return
     connection.execute(
         """
         INSERT INTO model_evaluations(match_count, report_json, governance_json)
@@ -174,7 +251,27 @@ def save_model_evaluation(
     connection.commit()
 
 
-def latest_model_evaluation(connection: sqlite3.Connection) -> dict[str, Any] | None:
+def latest_model_evaluation(connection) -> dict[str, Any] | None:
+    if not isinstance(connection, sqlite3.Connection):
+        from google.cloud import firestore
+        query = (
+            connection.collection("model_evaluations")
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(1)
+        )
+        documents = list(query.stream())
+        if not documents:
+            return None
+        document = documents[0]
+        row = document.to_dict()
+        created_at = row.get("created_at")
+        return {
+            "evaluation_id": document.id,
+            "evaluated_at": created_at.isoformat() if created_at else None,
+            "match_count": row.get("match_count", 0),
+            "report": row.get("report", {}),
+            "governance": row.get("governance", {}),
+        }
     row = connection.execute(
         """
         SELECT evaluation_id, evaluated_at, match_count, report_json, governance_json
