@@ -2,7 +2,7 @@ import unittest
 from datetime import date, timedelta
 
 from app.forecasting import (
-    completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest,
+    completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest, chronological_holdout_backtest,
 )
 from app.models.elo import outcome_probabilities, ratings_before
 from app.models.ml_outcome import fit_model, predict_probabilities
@@ -121,3 +121,31 @@ class ForecastingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_holdout_is_later_date_segment_and_reports_calibration(self):
+        from app.forecasting import chronological_holdout_backtest
+        teams = ["A FC", "B FC", "C FC", "D FC"]
+        fixtures = []
+        day = 1
+        for _ in range(12):
+            for home, away in (
+                (teams[0], teams[1]), (teams[1], teams[2]),
+                (teams[2], teams[3]), (teams[3], teams[0]),
+                (teams[1], teams[0]), (teams[2], teams[1]),
+                (teams[3], teams[2]), (teams[0], teams[3]),
+            ):
+                fixtures.append(make_match(
+                    f"ho-{day}", (date(2025, 9, 1) + timedelta(days=day - 1)).isoformat(),
+                    home, away, day % 3, (day // 2) % 3
+                ))
+                day += 1
+        report = chronological_holdout_backtest(
+            fixtures, min_team_matches=2, train_fraction=0.7, calibration_bins=5
+        )
+        self.assertTrue(report["chronological"])
+        self.assertTrue(report["same_day_results_excluded"])
+        self.assertGreater(report["holdout_matches"], 0)
+        self.assertGreater(report["holdout_start_date"], "2025-09-01")
+        self.assertIn("calibration", report["models"]["poisson"])
+        self.assertIn("expected_calibration_error",
+                      report["models"]["poisson"]["calibration"]["draw"])
