@@ -83,7 +83,7 @@ class ForecastingTests(unittest.TestCase):
         self.assertTrue(report["chronological"])
         self.assertTrue(report["same_day_results_excluded"])
         self.assertEqual(
-            set(report["models"]), {"poisson", "dixon_coles", "elo"}
+            set(report["models"]), {"poisson", "dixon_coles", "elo", "ml_logistic"}
         )
         self.assertEqual(report["model_version"], "candidate-comparison-0.2")
         self.assertIsNotNone(report["baseline_brier_score"])
