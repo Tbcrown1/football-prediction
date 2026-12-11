@@ -52,6 +52,37 @@ class ForecastArchiveTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["forecast"]["poisson"]["most_likely_score"], "2-1")
 
+    def test_scores_all_candidate_families_and_actual_score_probability(self):
+        record = self.record()
+        probabilities = [
+            {"home_goals": 2, "away_goals": 1, "probability": 0.5},
+            {"home_goals": 1, "away_goals": 0, "probability": 0.5},
+        ]
+        record["forecast"]["poisson"]["score_probabilities"] = probabilities
+        record["forecast"]["dixon_coles"] = {
+            "home_win": 0.5, "draw": 0.3, "away_win": 0.2,
+            "most_likely_score": "2-1", "score_probabilities": probabilities,
+        }
+        record["forecast"]["elo"] = {
+            "home_win": 0.55, "draw": 0.25, "away_win": 0.2,
+        }
+        save_forecast_snapshots(self.connection, [record])
+        match = {
+            "match_id": "fixture-1", "competition": "Test League", "season": "2026",
+            "match_date": "2026-12-12", "kickoff_time": "18:00",
+            "home_team": "Alpha", "away_team": "Beta",
+            "home_goals": 2, "away_goals": 1,
+            "source": "test", "source_url": "https://example.test",
+        }
+        upsert_matches(self.connection, [match])
+        report = settled_forecast_performance(self.connection)
+        self.assertEqual(report["matched_fixture_count_all_families"], 1)
+        self.assertAlmostEqual(
+            report["models"]["poisson"]["actual_score_log_loss"], -__import__("math").log(0.5)
+        )
+        self.assertEqual(report["models"]["dixon_coles"]["exact_score_hits"], 1)
+        self.assertEqual(report["models"]["elo"]["evaluated_matches"], 1)
+
     def test_results_are_joined_without_mutating_forecast(self):
         record = self.record()
         save_forecast_snapshots(self.connection, [record])
