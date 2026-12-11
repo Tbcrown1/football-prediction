@@ -143,6 +143,8 @@ class ForecastingTests(unittest.TestCase):
         self.assertGreater(report["holdout_matches"], 0)
         self.assertGreater(report["holdout_start_date"], "2025-09-01")
         self.assertIn("calibration", report["models"]["poisson"])
+        self.assertIn("ml_logistic", report["models"])
+        self.assertGreater(report["models"]["ml_logistic"]["evaluated_matches"], 0)
         self.assertIn("expected_calibration_error",
                       report["models"]["poisson"]["calibration"]["draw"])
 
