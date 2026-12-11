@@ -1,4 +1,5 @@
 import unittest
+from datetime import date, timedelta
 
 from app.forecasting import (
     completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest,
@@ -73,7 +74,7 @@ class ForecastingTests(unittest.TestCase):
                 (teams[3], teams[2]), (teams[0], teams[3]),
             ):
                 fixtures.append(make_match(
-                    f"bt-{day}", f"2025-09-{day:02d}", home, away,
+                    f"bt-{day}", (date(2025, 9, 1) + timedelta(days=day - 1)).isoformat(), home, away,
                     1 + (day % 3 == 0), day % 2
                 ))
                 day += 1
