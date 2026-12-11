@@ -24,7 +24,7 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
             row for row in matches
             if row.get("home_goals") is not None and row.get("away_goals") is not None
         ]
-        history = unique_completed_history(raw_completed_history)
+        history = unique_completed_history(matches)
         history_records_excluded = len(raw_completed_history) - len(history)
         target_count = max(0, min(limit, 10))
         upcoming, data_quality = select_unique_upcoming(
