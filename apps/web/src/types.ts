@@ -39,3 +39,28 @@ export type ModelStatus = {
     reason: string;
   };
 };
+
+export type ForecastPerformance = {
+  evaluated: boolean;
+  reason?: string;
+  settled_forecast_count?: number;
+  matched_fixture_count_all_families?: number;
+  models?: Record<string, {
+    evaluated_matches: number;
+    brier_score: number | null;
+    log_loss: number | null;
+    outcome_accuracy: number | null;
+    exact_score_hit_rate: number | null;
+  }>;
+  matched_sample?: {
+    evaluated_forecast_count: number;
+    models: Record<string, {
+      evaluated_matches: number;
+      brier_score: number | null;
+      log_loss: number | null;
+      outcome_accuracy: number | null;
+      exact_score_hit_rate: number | null;
+    }>;
+  };
+  sample_size_warning?: string;
+};
