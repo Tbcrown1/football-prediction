@@ -5,6 +5,7 @@ from app.forecasting import (
     completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest,
 )
 from app.models.elo import outcome_probabilities, ratings_before
+from app.models.ml_outcome import fit_model, predict_probabilities
 
 
 def make_match(match_id, day, home, away, hg, ag, competition="Test League"):
@@ -66,7 +67,7 @@ class ForecastingTests(unittest.TestCase):
         teams = ["A FC", "B FC", "C FC", "D FC"]
         fixtures = []
         day = 1
-        for _ in range(8):
+        for _ in range(12):
             for home, away in (
                 (teams[0], teams[1]), (teams[1], teams[2]),
                 (teams[2], teams[3]), (teams[3], teams[0]),
@@ -75,7 +76,7 @@ class ForecastingTests(unittest.TestCase):
             ):
                 fixtures.append(make_match(
                     f"bt-{day}", (date(2025, 9, 1) + timedelta(days=day - 1)).isoformat(), home, away,
-                    1 + (day % 3 == 0), day % 2
+                    day % 3, (day // 2) % 3
                 ))
                 day += 1
         report = chronological_backtest(fixtures, min_team_matches=2)
@@ -88,6 +89,34 @@ class ForecastingTests(unittest.TestCase):
         self.assertIsNotNone(report["baseline_brier_score"])
         self.assertGreater(report["models"]["poisson"]["evaluated_matches"], 0)
         self.assertGreater(report["models"]["elo"]["evaluated_matches"], 0)
+        self.assertGreater(report["models"]["ml_logistic"]["evaluated_matches"], 0)
+
+    def test_logistic_model_trains_only_from_prior_match_features(self):
+        teams = ["A FC", "B FC", "C FC", "D FC"]
+        fixtures = []
+        day = 1
+        for _ in range(12):
+            for home, away in (
+                (teams[0], teams[1]), (teams[1], teams[2]),
+                (teams[2], teams[3]), (teams[3], teams[0]),
+                (teams[1], teams[0]), (teams[2], teams[1]),
+                (teams[3], teams[2]), (teams[0], teams[3]),
+            ):
+                fixtures.append(make_match(
+                    f"ml-{day}", (date(2025, 9, 1) + timedelta(days=day - 1)).isoformat(),
+                    home, away, day % 3, (day // 2) % 3
+                ))
+                day += 1
+        model = fit_model(fixtures, "Test League")
+        self.assertIsNotNone(model)
+        self.assertGreaterEqual(model["training_examples"], 40)
+        target = make_match("future", "2026-01-01", "A FC", "C FC", None, None)
+        probabilities = predict_probabilities(target, fixtures, model)
+        self.assertIsNotNone(probabilities)
+        self.assertAlmostEqual(
+            probabilities["home_win"] + probabilities["draw"] + probabilities["away_win"],
+            1.0, places=6
+        )
 
 
 if __name__ == "__main__":
