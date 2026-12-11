@@ -64,8 +64,11 @@ class ForecastArchiveTests(unittest.TestCase):
         }
         upsert_matches(self.connection, [match])
         report = settled_forecast_performance(self.connection)
-        self.assertEqual(report["forecast_count"], 1)
-        self.assertEqual(report["models"]["model-1"]["exact_score_hits"], 1)
+        self.assertEqual(report["settled_forecast_count"], 1)
+        self.assertEqual(report["models"]["poisson"]["exact_score_hits"], 1)
+        self.assertAlmostEqual(report["models"]["poisson"]["brier_score"], 0.245)
+        self.assertIsNone(report["models"]["poisson"]["actual_score_log_loss"])
+        self.assertEqual(report["matched_fixture_count_all_families"], 0)
         stored = list_forecast_snapshots(self.connection)
         self.assertEqual(stored[0]["forecast"]["poisson"]["most_likely_score"], "2-1")
 
