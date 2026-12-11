@@ -1,9 +1,13 @@
 from datetime import datetime, timezone
+from collections import defaultdict
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.forecast_archive import initialize_archive, settled_forecast_performance
-from app.storage import connect, initialize, source_health, latest_model_evaluation
+from app.data_quality import audit_match_data, unique_completed_history
+from app.storage import (
+    connect, initialize, source_health, latest_model_evaluation, load_matches,
+)
 
 
 class Settings(BaseSettings):
@@ -51,6 +55,46 @@ def data_health():
             "fresh_source_count": sum(1 for source in sources if source["fresh"]),
             "sources": sources,
             "note": "Freshness does not guarantee complete fixture coverage or live scores.",
+        }
+    finally:
+        connection.close()
+
+
+@app.get("/api/v1/system/data-quality")
+def data_quality():
+    """Report factual-data coverage and exclusions used by the prediction engine."""
+    connection = connect()
+    try:
+        initialize(connection)
+        matches = load_matches(connection)
+        today = datetime.now(timezone.utc).date().isoformat()
+        audit = audit_match_data(matches, forecast_date=today)
+        clean_history = unique_completed_history(matches)
+
+        teams_by_competition = defaultdict(set)
+        for row in clean_history:
+            competition = row.get("competition") or "unknown"
+            teams_by_competition[competition].add(row.get("home_team"))
+            teams_by_competition[competition].add(row.get("away_team"))
+
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "database_records": len(matches),
+            "usable_unique_completed_matches": len(clean_history),
+            "excluded_completed_records": max(
+                0, audit["completed_records"] - len(clean_history)
+            ),
+            "teams_with_usable_history_by_competition": {
+                competition: len(teams - {None, ""})
+                for competition, teams in sorted(teams_by_competition.items())
+            },
+            "audit": audit,
+            "interpretation": {
+                "duplicate_groups": "Repeated records for the same competition, date and teams; exact repeats are collapsed.",
+                "conflicting_result_groups": "Fixtures with incompatible final scores or a mixture of scheduled and completed records; excluded from training and forecast selection.",
+                "coverage_warning": "A valid record count does not prove that every competition, team or season is complete.",
+            },
+            "publishing_enabled": False,
         }
     finally:
         connection.close()
