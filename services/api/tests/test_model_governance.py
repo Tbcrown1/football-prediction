@@ -30,6 +30,24 @@ class ModelGovernanceTests(unittest.TestCase):
         })
         self.assertFalse(result["eligible"])
 
+    def test_candidate_uses_its_own_matched_baseline(self):
+        report = {
+            "chronological": True,
+            "same_day_results_excluded": True,
+            "baseline_brier_score": 0.90,
+            "models": {
+                "model": {
+                    "evaluated_matches": 500,
+                    "brier_score": 0.55,
+                    "baseline_brier_score": 0.56,
+                    "log_loss": 0.9,
+                }
+            },
+        }
+        result = evaluate_promotion_eligibility(report, minimum_matches=300)
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["candidates"]["model"]["eligible"])
+
     def test_promotes_only_model_passing_all_gates(self):
         report = {
             "chronological": True,
