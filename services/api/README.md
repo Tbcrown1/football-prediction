@@ -1,19 +1,20 @@
 # Forecast API
 
-Run locally from this directory:
+The API serves the public forecasting website. There is no admin dashboard or manual publishing workflow.
 
-```powershell
-python -m venv .venv
-.venv\\Scripts\\Activate.ps1
+## Local development
+
+```bash
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Run model unit tests:
+## Autonomous data ingestion
 
-```powershell
-$env:PYTHONPATH = "."
-python -m unittest discover -s tests -v
+```bash
+python -m app.jobs.daily_pipeline
 ```
 
-The current API intentionally returns an empty daily board. A forecast must not be published until a verified fixture/results data pipeline, fitted team parameters, backtesting and calibration are implemented. The Poisson, Dixon–Coles and Elo modules are mathematical primitives, not a trained or validated production predictor.
+The initial adapter reads OpenFootball CC0 factual fixtures/results and stores normalized matches plus source checksums in SQLite. It does not ingest external predictions. The source repositories are community-maintained and do not promise live-score coverage, so the production pipeline must check source freshness and competition coverage before generating or publishing any forecast.
+
+The public forecast endpoint deliberately returns no picks until the full chronological backtest, calibration and publication gates are implemented and validated.
