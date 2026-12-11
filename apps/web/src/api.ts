@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { DataHealth, Forecast, ModelStatus } from "./types";
+import type { DataHealth, Forecast, ForecastPerformance, ModelStatus } from "./types";
 
 const API = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -23,4 +23,8 @@ export async function getSystemStatus(): Promise<{
     getJson<ModelStatus>("/api/v1/system/model-status"),
   ]);
   return { dataHealth, modelStatus };
+}
+
+export async function getForecastPerformance(): Promise<ForecastPerformance> {
+  return getJson<ForecastPerformance>("/api/v1/system/forecast-performance");
 }
