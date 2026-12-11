@@ -119,3 +119,18 @@ Candidate generation now checks the provenance URL of every upcoming fixture aga
 ## Archived forecast scoring
 
 When archived candidate fixtures later receive factual final scores, the SQLite performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles and Elo. It also reports exact-score hit rate and the probability assigned to the actual scoreline for score-matrix models. A matched-fixture count shows how many settled fixtures contain all three model families. These are descriptive metrics only: small samples do not establish superiority, and this evaluator does not enable publishing. Firestore performance joins are not yet implemented.
+
+## Archived forecast evaluation and release readiness
+
+Settled candidate snapshots are evaluated with per-family 1X2 Brier score, log loss,
+outcome accuracy and calibration bins. Poisson and Dixon–Coles additionally receive
+exact-score and actual-score probability metrics. Logistic ML is archived when it has
+enough training history. Direct family comparisons use only snapshots containing
+valid probabilities for every candidate family. Competition-level comparisons are
+withheld until at least 30 matched snapshots exist. These descriptive reports never
+promote a model or enable publication.
+
+See [the engineering readiness audit](docs/READINESS_AUDIT.md) for known limitations,
+release gates and the deployment path. The project remains pre-production: CI has
+not yet been verified for the latest commits, Firestore performance joins are not
+implemented, and no cloud deployment or predictive accuracy claim has been validated.
