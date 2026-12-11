@@ -62,7 +62,22 @@ class ForecastingTests(unittest.TestCase):
         )
 
     def test_backtest_reports_independent_models(self):
-        report = chronological_backtest(self.history, min_team_matches=2)
+        teams = ["A FC", "B FC", "C FC", "D FC"]
+        fixtures = []
+        day = 1
+        for _ in range(8):
+            for home, away in (
+                (teams[0], teams[1]), (teams[1], teams[2]),
+                (teams[2], teams[3]), (teams[3], teams[0]),
+                (teams[1], teams[0]), (teams[2], teams[1]),
+                (teams[3], teams[2]), (teams[0], teams[3]),
+            ):
+                fixtures.append(make_match(
+                    f"bt-{day}", f"2025-09-{day:02d}", home, away,
+                    1 + (day % 3 == 0), day % 2
+                ))
+                day += 1
+        report = chronological_backtest(fixtures, min_team_matches=2)
         self.assertTrue(report["chronological"])
         self.assertTrue(report["same_day_results_excluded"])
         self.assertEqual(
@@ -70,6 +85,8 @@ class ForecastingTests(unittest.TestCase):
         )
         self.assertEqual(report["model_version"], "candidate-comparison-0.2")
         self.assertIsNotNone(report["baseline_brier_score"])
+        self.assertGreater(report["models"]["poisson"]["evaluated_matches"], 0)
+        self.assertGreater(report["models"]["elo"]["evaluated_matches"], 0)
 
 
 if __name__ == "__main__":
