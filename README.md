@@ -115,3 +115,7 @@ The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture 
 ## Daily fixture freshness and ranking safeguards
 
 Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector remains capped at ten and skips fixtures that do not meet the model's historical sample requirements. This ranking measures available data depth, not predicted certainty or proven accuracy.
+
+## Archived forecast scoring
+
+When archived candidate fixtures later receive factual final scores, the SQLite performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles and Elo. It also reports exact-score hit rate and the probability assigned to the actual scoreline for score-matrix models. A matched-fixture count shows how many settled fixtures contain all three model families. These are descriptive metrics only: small samples do not establish superiority, and this evaluator does not enable publishing. Firestore performance joins are not yet implemented.
