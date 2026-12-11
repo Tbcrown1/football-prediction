@@ -38,3 +38,7 @@ This performs a chronological model comparison, applies conservative promotion g
 The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
 
 The public `GET /api/v1/system/model-status` endpoint exposes the most recent stored evaluation and promotion-gate decision. It always reports `publishing_enabled: false` in this development phase; a candidate passing a backtest is not, by itself, sufficient to enable public forecasts.
+
+## Persistent production storage
+
+SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
