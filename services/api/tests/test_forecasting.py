@@ -85,7 +85,7 @@ class ForecastingTests(unittest.TestCase):
         self.assertEqual(
             set(report["models"]), {"poisson", "dixon_coles", "elo", "ml_logistic"}
         )
-        self.assertEqual(report["model_version"], "candidate-comparison-0.2")
+        self.assertEqual(report["model_version"], "candidate-comparison-0.3")
         self.assertIsNotNone(report["baseline_brier_score"])
         self.assertGreater(report["models"]["poisson"]["evaluated_matches"], 0)
         self.assertGreater(report["models"]["elo"]["evaluated_matches"], 0)
