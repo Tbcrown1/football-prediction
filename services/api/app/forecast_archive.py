@@ -182,7 +182,7 @@ def settled_forecast_performance(
                         continue
                 metrics["actual_score_log_loss"].append(-log(max(actual_probability, 1e-15)))
 
-    def summarize(metrics):
+    def summarize(metrics, family):
         count = metrics["count"]
         calibration = {}
         for index, label in enumerate(("home_win", "draw", "away_win")):
@@ -206,8 +206,8 @@ def settled_forecast_performance(
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
-            "exact_score_hits": metrics["exact_hits"] if count else None,
-            "exact_score_hit_rate": metrics["exact_hits"] / count if count else None,
+            "exact_score_hits": metrics["exact_hits"] if count and family != "elo" else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family != "elo" else None,
             "actual_score_log_loss": (
                 sum(metrics["actual_score_log_loss"]) / len(metrics["actual_score_log_loss"])
                 if metrics["actual_score_log_loss"] else None
@@ -285,7 +285,7 @@ def settled_forecast_performance(
             competition_report[competition] = {
                 "withheld": False,
                 "models": {
-                    family: summarize(metrics) for family, metrics in family_metrics.items()
+                    family: summarize(metrics, family) for family, metrics in family_metrics.items()
                 },
                 "note": "Family samples may differ; use matched_sample for direct comparison.",
             }
@@ -295,10 +295,10 @@ def settled_forecast_performance(
         "settled_forecast_count": len(rows),
         "invalid_model_probability_records": invalid_probability_count,
         "matched_fixture_count_all_families": matched_count,
-        "models": {family: summarize(metrics) for family, metrics in overall.items()},
+        "models": {family: summarize(metrics, family) for family, metrics in overall.items()},
         "matched_sample": {
             "evaluated_forecast_count": matched_count,
-            "models": {family: summarize(metrics) for family, metrics in matched.items()},
+            "models": {family: summarize(metrics, family) for family, metrics in matched.items()},
             "comparison_warning": "These metrics use only forecast snapshots with valid probabilities from every candidate family.",
         },
         "competition_breakdown": competition_report,
