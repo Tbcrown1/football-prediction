@@ -6,6 +6,7 @@ import logging
 
 from app.forecast_archive import forecast_id, initialize_archive, save_forecast_snapshots
 from app.forecasting import forecast_fixture
+from app.models.ml_outcome import fit_model as fit_ml_model
 from app.data_quality import (
     filter_fresh_source_fixtures, rank_fixtures_by_history,
     select_unique_upcoming, unique_completed_history,
@@ -40,10 +41,17 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
 
         records = []
         skipped = []
+        ml_models_by_competition = {}
         for fixture in ranked_upcoming:
             if len(records) >= target_count:
                 break
-            forecast = forecast_fixture(fixture, history)
+            competition = fixture["competition"]
+            if competition not in ml_models_by_competition:
+                ml_models_by_competition[competition] = fit_ml_model(history, competition)
+            forecast = forecast_fixture(
+                fixture, history, ml_model=ml_models_by_competition[competition],
+                fit_ml=False,
+            )
             if forecast is None:
                 skipped.append({
                     "match_id": fixture["match_id"],
