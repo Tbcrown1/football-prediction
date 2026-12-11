@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.storage import connect, initialize, source_health
 
 class Settings(BaseSettings):
     app_env: str = "development"
@@ -26,3 +27,20 @@ def health():
 def todays_forecasts():
     # Deliberately empty until validated data ingestion and a real model are connected.
     return {"date": datetime.now(timezone.utc).date().isoformat(), "items": [], "published": False}
+
+
+@app.get("/api/v1/system/data-health")
+def data_health():
+    """Public operational transparency for source freshness and ingestion health."""
+    connection = connect()
+    try:
+        initialize(connection)
+        sources = source_health(connection)
+        return {
+            "source_count": len(sources),
+            "fresh_source_count": sum(1 for source in sources if source["fresh"]),
+            "sources": sources,
+            "note": "Freshness does not guarantee complete fixture coverage or live scores.",
+        }
+    finally:
+        connection.close()
