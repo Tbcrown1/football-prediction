@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.storage import connect, initialize, upsert_matches, count_matches, save_source_snapshot, source_health
+from app.storage import connect, initialize, upsert_matches, count_matches, save_source_snapshot, source_health, load_matches
 
 
 class StorageTests(unittest.TestCase):
@@ -31,6 +31,24 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(len(health), 1)
             self.assertTrue(health[0]["fresh"])
             self.assertEqual(health[0]["status"], "ok")
+            connection.close()
+
+
+    def test_loaded_match_keeps_source_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = connect(Path(tmp) / "provenance.sqlite3")
+            initialize(connection)
+            row = {
+                "match_id": "match-source", "competition": "League", "season": "2025-26",
+                "match_date": "2025-08-01", "kickoff_time": "15:00",
+                "home_team": "Alpha", "away_team": "Beta",
+                "home_goals": None, "away_goals": None,
+                "source": "openfootball", "source_url": "https://example.test/source.json",
+            }
+            upsert_matches(connection, [row])
+            loaded = load_matches(connection)
+            self.assertEqual(loaded[0]["source"], "openfootball")
+            self.assertEqual(loaded[0]["source_url"], row["source_url"])
             connection.close()
 
 
