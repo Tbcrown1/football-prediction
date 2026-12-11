@@ -298,7 +298,7 @@ def chronological_holdout_backtest(
     split_index = min(len(dates) - 1, max(1, int(len(dates) * train_fraction)))
     holdout_start = dates[split_index]
     outcomes = ("home_win", "draw", "away_win")
-    model_names = ("poisson", "dixon_coles", "elo")
+    model_names = ("poisson", "dixon_coles", "elo", "ml_logistic")
     scored: dict[str, dict[str, Any]] = {
         name: {"brier": [], "log_loss": [], "exact_hits": 0,
                "outcome_hits": 0, "calibration": {key: [] for key in outcomes}}
@@ -316,6 +316,8 @@ def chronological_holdout_backtest(
         forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
         if forecast is None:
             continue
+        holdout_ml_model = fit_ml_model(history, competition)
+        holdout_ml = ml_probabilities(target, history, holdout_ml_model)
         actual_home, actual_away = int(_value(target, "home_goals")), int(_value(target, "away_goals"))
         actual_idx = _outcome_index(actual_home, actual_away)
         actual_key = outcomes[actual_idx]
@@ -329,7 +331,7 @@ def chronological_holdout_backtest(
         evaluated += 1
 
         for name in model_names:
-            model = forecast.get(name)
+            model = holdout_ml if name == "ml_logistic" else forecast.get(name)
             if not model:
                 continue
             probs = [float(model[key]) for key in outcomes]
