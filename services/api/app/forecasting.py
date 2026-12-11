@@ -166,7 +166,7 @@ def chronological_backtest(
     ))
 
     model_scores: dict[str, dict[str, Any]] = {
-        name: {"brier": [], "log_loss": [], "exact_hits": 0, "score_rows": 0}
+        name: {"brier": [], "log_loss": [], "baseline_brier": [], "exact_hits": 0, "score_rows": 0}
         for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
     }
     baseline_brier: list[float] = []
@@ -201,6 +201,7 @@ def chronological_backtest(
             metrics = model_scores[name]
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["baseline_brier"].append(_brier(baseline, actual))
             metrics["exact_hits"] += (
                 model["most_likely_score"] == f"{actual_home}-{actual_away}"
             )
@@ -226,6 +227,7 @@ def chronological_backtest(
             metrics = model_scores["ml_logistic"]
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["baseline_brier"].append(_brier(baseline, actual))
             metrics["score_rows"] += 1
 
     report: dict[str, Any] = {
@@ -241,6 +243,10 @@ def chronological_backtest(
         report["models"][name] = {
             "evaluated_matches": count,
             "brier_score": sum(metrics["brier"]) / count if count else None,
+            "baseline_brier_score": (
+                sum(metrics["baseline_brier"]) / len(metrics["baseline_brier"])
+                if metrics["baseline_brier"] else None
+            ),
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
             "exact_score_hit_rate": (
