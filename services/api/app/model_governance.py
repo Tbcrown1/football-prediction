@@ -46,9 +46,11 @@ def evaluate_promotion_eligibility(
         count = int(metrics.get("evaluated_matches") or 0)
         brier = metrics.get("brier_score")
         log_loss = metrics.get("log_loss")
+        candidate_baseline = metrics.get("baseline_brier_score", baseline)
         improvement = (
-            (baseline - brier) / baseline
-            if brier is not None else None
+            (candidate_baseline - brier) / candidate_baseline
+            if brier is not None and candidate_baseline is not None and candidate_baseline > 0
+            else None
         )
         passed = (
             count >= minimum_matches
