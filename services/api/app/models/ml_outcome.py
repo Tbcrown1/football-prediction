@@ -143,7 +143,7 @@ def _softmax(logits: list[float]) -> list[float]:
 
 def fit_model(
     history: Iterable[Any], competition: str, *,
-    minimum_examples: int = 40, epochs: int = 500,
+    minimum_examples: int = 40, epochs: int = 100,
     learning_rate: float = 0.15, l2: float = 0.01,
 ) -> dict[str, Any] | None:
     features, labels = build_training_examples(history, competition)
