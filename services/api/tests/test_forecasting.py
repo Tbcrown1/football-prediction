@@ -118,10 +118,6 @@ class ForecastingTests(unittest.TestCase):
             1.0, places=6
         )
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_holdout_is_later_date_segment_and_reports_calibration(self):
         from app.forecasting import chronological_holdout_backtest
         teams = ["A FC", "B FC", "C FC", "D FC"]
