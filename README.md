@@ -110,3 +110,8 @@ Promotion requires at least 300 rolling matches and 300 holdout matches, plus at
 ## Historical data-quality reporting
 
 The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Forecast publishing remains disabled.
+
+
+## Daily fixture freshness and ranking safeguards
+
+Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector remains capped at ten and skips fixtures that do not meet the model's historical sample requirements. This ranking measures available data depth, not predicted certainty or proven accuracy.
