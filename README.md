@@ -70,3 +70,9 @@ PYTHONPATH=. python -m unittest discover -s tests -v
 ## Production prerequisites
 
 A production deployment still requires a persistent database, a scheduler, monitoring, source-health alerts, security review and a configured hosting project. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
+
+## Model comparison and governance
+
+The forecasting engine now evaluates separate Poisson, Dixon–Coles and Elo candidates. Rolling-origin evaluation excludes all same-day and future results for each target date and reports Brier score and log loss against a historical-frequency baseline.
+
+Candidate promotion is deliberately conservative: the backtest must be chronological, contain at least 300 evaluated matches by default, and improve Brier score over baseline by at least 1%. If no candidate qualifies, publishing remains disabled. The current Dixon–Coles correction parameter is provisional and has not been fitted per league. No model has yet earned production promotion.
