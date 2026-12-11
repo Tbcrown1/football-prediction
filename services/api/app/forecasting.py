@@ -214,7 +214,10 @@ def chronological_backtest(
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["score_rows"] += 1
 
-        cache_key = (competition, target_date)
+        # Fit once per competition/month on the first observed fixture date in
+        # that month. Later fixtures use this frozen model but their feature
+        # vectors may include earlier completed results from the same month.
+        cache_key = (competition, target_date[:7])
         if cache_key not in ml_model_cache:
             ml_model_cache[cache_key] = fit_ml_model(history, competition)
         ml = ml_probabilities(target, history, ml_model_cache[cache_key])
@@ -245,5 +248,5 @@ def chronological_backtest(
                 if name in ("poisson", "dixon_coles") and metrics["score_rows"] else None
             ),
         }
-    report["model_version"] = "candidate-comparison-0.2"
+    report["model_version"] = "candidate-comparison-0.3"
     return report
