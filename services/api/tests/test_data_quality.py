@@ -30,6 +30,12 @@ class FixtureDataQualityTests(unittest.TestCase):
         selected, _ = select_unique_upcoming(rows, forecast_date="2026-12-11")
         self.assertEqual(selected, [])
 
+    def test_mixed_completed_and_unplayed_duplicate_is_excluded(self):
+        rows = [fixture("scheduled"), fixture("settled", hg=1, ag=0)]
+        selected, report = select_unique_upcoming(rows, forecast_date="2026-12-11")
+        self.assertEqual(selected, [])
+        self.assertEqual(report["conflicting_result_groups"], 1)
+
     def test_same_day_fixture_is_withheld_without_timezone_contract(self):
         rows = [fixture("today", date="2026-12-11")]
         selected, report = select_unique_upcoming(rows, forecast_date="2026-12-11")
