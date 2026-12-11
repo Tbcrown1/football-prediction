@@ -98,3 +98,10 @@ SQLite remains the default for local development. The API and ingestion/evaluati
 The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs factual data ingestion followed by model evaluation. It is designed to be triggered by Cloud Scheduler. Publishing is still disabled. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
 
 The public dashboard displays data-source freshness, model-evaluation status and whether forecast publishing is enabled. It does not expose administrative controls or manual prediction editing.
+
+## Independent holdout validation and calibration
+
+Model evaluation now separates rolling-origin comparison from a later chronological holdout selected by unique match dates. Matches on the same date remain in the same segment, and forecasts use only results strictly before each target date. Holdout reports include Brier score, log loss, 1X2 accuracy, exact-score hit rate where applicable, and probability reliability bins / expected calibration error.
+
+Promotion requires at least 300 rolling matches and 300 holdout matches, plus at least 1% Brier improvement over the candidate's own matched baseline in both samples. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
+
