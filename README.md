@@ -105,3 +105,8 @@ Model evaluation now separates rolling-origin comparison from a later chronologi
 
 Promotion requires at least 300 rolling matches and 300 holdout matches, plus at least 1% Brier improvement over the candidate's own matched baseline in both samples. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
 
+
+
+## Historical data-quality reporting
+
+The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Forecast publishing remains disabled.
