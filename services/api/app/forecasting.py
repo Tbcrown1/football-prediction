@@ -109,7 +109,7 @@ def forecast_fixture(
     min_team_matches: int = 5,
     dixon_coles_rho: float = -0.08,
     ml_model: dict[str, Any] | None = None,
-    fit_ml: bool = True,
+    fit_ml: bool = False,
 ) -> dict[str, Any] | None:
     """Generate separate Poisson, Dixon-Coles, Elo and optional ML outputs."""
     rows = list(history)
