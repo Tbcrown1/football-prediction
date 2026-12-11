@@ -2,12 +2,15 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.forecast_archive import initialize_archive, settled_forecast_performance
 from app.storage import connect, initialize, source_health, latest_model_evaluation
+
 
 class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "http://localhost:5173"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
 
 settings = Settings()
 app = FastAPI(title="Football Prediction Engine API", version="0.1.0")
@@ -19,14 +22,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.get("/health")
 def health():
     return {"status": "ok", "environment": settings.app_env}
 
+
 @app.get("/api/v1/forecasts/today")
 def todays_forecasts():
-    # Deliberately empty until validated data ingestion and a real model are connected.
-    return {"date": datetime.now(timezone.utc).date().isoformat(), "items": [], "published": False}
+    # Candidate snapshots are never exposed as official forecasts.
+    return {
+        "date": datetime.now(timezone.utc).date().isoformat(),
+        "items": [],
+        "published": False,
+        "message": "No model has passed the publishing gate; candidate forecasts remain unpublished.",
+    }
 
 
 @app.get("/api/v1/system/data-health")
@@ -69,5 +79,17 @@ def model_status():
             "promoted_model": latest["governance"].get("promoted_model"),
             "publishing_enabled": False,
         }
+    finally:
+        connection.close()
+
+
+@app.get("/api/v1/system/forecast-performance")
+def forecast_performance():
+    """Descriptive results for settled archived forecasts; not a model promotion."""
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_archive(connection)
+        return settled_forecast_performance(connection)
     finally:
         connection.close()
