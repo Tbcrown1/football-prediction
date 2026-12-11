@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -101,3 +102,32 @@ def upsert_matches(connection: sqlite3.Connection, matches: list[dict[str, Any]]
 
 def count_matches(connection: sqlite3.Connection) -> int:
     return int(connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
+
+
+def source_health(
+    connection: sqlite3.Connection, *, max_age_hours: float = 72.0
+) -> list[dict[str, Any]]:
+    """Return per-source freshness; freshness is not the same as completeness."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = connection.execute(
+        """
+        SELECT source_url, checksum, fetched_at, row_count, status
+        FROM source_snapshots ORDER BY source_url
+        """
+    ).fetchall()
+    results = []
+    for row in rows:
+        fetched_at = datetime.fromisoformat(row["fetched_at"])
+        if fetched_at.tzinfo is not None:
+            fetched_at = fetched_at.astimezone(timezone.utc).replace(tzinfo=None)
+        age_hours = max(0.0, (now - fetched_at).total_seconds() / 3600)
+        results.append({
+            "source_url": row["source_url"],
+            "fetched_at": row["fetched_at"],
+            "row_count": row["row_count"],
+            "status": row["status"],
+            "age_hours": round(age_hours, 2),
+            "fresh": row["status"] == "ok" and age_hours <= max_age_hours,
+            "checksum": row["checksum"],
+        })
+    return results
