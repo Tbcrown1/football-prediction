@@ -46,13 +46,28 @@ Create a separate Cloud Scheduler service account and grant it permission to exe
 gcloud run deploy football-prediction-api \
   --image "$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/api:latest" \
   --region "$REGION" --service-account "football-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
-  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID" \
+  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,CORS_ORIGINS=https://your-frontend-domain.example" \
   --allow-unauthenticated
 ```
 
 Review CORS settings and API abuse controls before public launch. The API does not expose direct write operations to visitors.
 
-## 5. Deploy the scheduled ingestion/evaluation job
+
+## 5. Deploy the public frontend
+
+The React/Vite app is a static site. Netlify is one suitable host; any static host that supports build-time environment variables can be used.
+
+For Netlify, configure:
+- Base directory: `apps/web`
+- Build command: `npm install && npm run build`
+- Publish directory: `apps/web/dist` (or `dist` if the host resolves paths relative to the base directory)
+- Build environment variable: `VITE_API_BASE_URL=https://YOUR-CLOUD-RUN-API-URL`
+
+The API base URL is public configuration, not a secret. Never place Google service-account credentials or private keys in Vite environment variables.
+
+After the frontend receives its final domain, update the Cloud Run API's `CORS_ORIGINS` to that exact HTTPS origin and redeploy the API. Do not use the example domain literally. Test the website against the deployed API and verify browser requests succeed without CORS errors.
+
+## 6. Deploy the scheduled ingestion/evaluation job
 
 ```bash
 gcloud run jobs create football-prediction-daily \
@@ -82,7 +97,7 @@ gcloud scheduler jobs create http football-prediction-daily \
 
 Grant the Scheduler service account `roles/run.invoker` on the job. Verify the actual job URI and IAM bindings in the target project before enabling the schedule.
 
-## 6. Operational checks before public release
+## 7. Operational checks before public release
 
 - Confirm Firestore database region, backup/export plan and retention.
 - Verify Cloud Run service account permissions and Scheduler invocation.
