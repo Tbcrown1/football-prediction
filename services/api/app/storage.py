@@ -116,9 +116,17 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
             batch = connection.batch()
             for match in matches[offset:offset + 400]:
                 document = connection.collection("matches").document(match["match_id"])
+                existing = document.get()
                 payload = dict(match)
                 payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
-                payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
+                if existing.exists:
+                    old_data = existing.to_dict() or {}
+                    if payload.get("home_goals") is None:
+                        payload["home_goals"] = old_data.get("home_goals")
+                    if payload.get("away_goals") is None:
+                        payload["away_goals"] = old_data.get("away_goals")
+                else:
+                    payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
                 batch.set(document, payload, merge=True)
                 written += 1
             batch.commit()
