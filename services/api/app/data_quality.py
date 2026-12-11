@@ -162,6 +162,79 @@ def select_unique_upcoming(
     }
     return selected, audit
 
+
+def filter_fresh_source_fixtures(
+    matches: Iterable[Any], sources: Iterable[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Keep fixture records only when their own source refreshed successfully.
+
+    Historical completed matches remain available to the training pipeline;
+    this filter is intended for upcoming fixture candidates only.
+    """
+    source_rows = list(sources)
+    fresh_urls = {
+        row.get("source_url") for row in source_rows
+        if row.get("fresh") is True and row.get("source_url")
+    }
+    all_urls = {
+        row.get("source_url") for row in source_rows if row.get("source_url")
+    }
+    rows = list(matches)
+    eligible = [
+        dict(row) if isinstance(row, dict) else {
+            field: _get(row, field) for field in (
+                "match_id", "competition", "season", "match_date", "kickoff_time",
+                "home_team", "away_team", "home_goals", "away_goals",
+                "source", "source_url",
+            )
+        }
+        for row in rows if _get(row, "source_url") in fresh_urls
+    ]
+    return eligible, {
+        "source_count": len(source_rows),
+        "fresh_source_count": len(fresh_urls),
+        "known_source_count": len(all_urls),
+        "fixture_records_considered": len(eligible),
+        "fixture_records_with_stale_or_unknown_source": len(rows) - len(eligible),
+        "fresh_source_urls": sorted(fresh_urls),
+        "blocked": not bool(fresh_urls),
+    }
+
+
+def rank_fixtures_by_history(
+    fixtures: Iterable[dict[str, Any]], history: Iterable[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Prioritise fixtures with deeper strictly pre-match home/away samples."""
+    history_rows = list(history)
+
+    def rank(fixture: dict[str, Any]):
+        competition = _get(fixture, "competition")
+        match_date = _get(fixture, "match_date")
+        home = _get(fixture, "home_team")
+        away = _get(fixture, "away_team")
+        prior = [
+            row for row in history_rows
+            if _get(row, "competition") == competition
+            and _get(row, "match_date") < match_date
+            and _get(row, "home_goals") is not None
+            and _get(row, "away_goals") is not None
+        ]
+        home_sample = sum(1 for row in prior if _get(row, "home_team") == home)
+        away_sample = sum(1 for row in prior if _get(row, "away_team") == away)
+        return (
+            -min(home_sample, away_sample),
+            -(home_sample + away_sample),
+            -len(prior),
+            str(_get(fixture, "match_date") or ""),
+            str(_get(fixture, "kickoff_time") or "99:99"),
+            str(_get(fixture, "competition") or ""),
+            str(_get(fixture, "home_team") or ""),
+            str(_get(fixture, "away_team") or ""),
+        )
+
+    return sorted(list(fixtures), key=rank)
+
+
 def unique_completed_history(matches: Iterable[Any]) -> list[dict[str, Any]]:
     """Return one trustworthy completed row per fixture identity.
 
