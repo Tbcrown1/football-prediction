@@ -102,6 +102,12 @@ def initialize(connection) -> None:
             report_json TEXT NOT NULL,
             governance_json TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS forecast_performance_snapshots (
+            snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            generated_at TEXT NOT NULL,
+            report_json TEXT NOT NULL
+        );
         """
     )
 
@@ -660,4 +666,61 @@ def latest_model_evaluation(connection) -> dict[str, Any] | None:
         "match_count": row["match_count"],
         "report": json.loads(row["report_json"]),
         "governance": json.loads(row["governance_json"]),
+    }
+
+
+def save_forecast_performance(connection, report: dict[str, Any]) -> None:
+    """Persist the latest materialized archive-performance report."""
+    payload = json.dumps(report, separators=(",", ":"), allow_nan=False)
+    if not isinstance(connection, sqlite3.Connection):
+        from google.cloud import firestore
+
+        connection.collection("forecast_performance").document("latest").set({
+            "generated_at": firestore.SERVER_TIMESTAMP,
+            "report": report,
+        })
+        return
+
+    connection.execute(
+        """
+        INSERT INTO forecast_performance_snapshots(generated_at, report_json)
+        VALUES (?, ?)
+        """,
+        (datetime.now(timezone.utc).isoformat(), payload),
+    )
+    connection.commit()
+
+
+def latest_forecast_performance(connection) -> dict[str, Any] | None:
+    """Read the last scheduled performance snapshot without rescanning the archive."""
+    if not isinstance(connection, sqlite3.Connection):
+        document = connection.collection(
+            "forecast_performance"
+        ).document("latest").get()
+        if not document.exists:
+            return None
+        row = document.to_dict() or {}
+        generated_at = row.get("generated_at")
+        return {
+            "generated_at": (
+                generated_at.isoformat()
+                if hasattr(generated_at, "isoformat")
+                else generated_at
+            ),
+            "report": row.get("report", {}),
+        }
+
+    row = connection.execute(
+        """
+        SELECT generated_at, report_json
+        FROM forecast_performance_snapshots
+        ORDER BY snapshot_id DESC
+        LIMIT 1
+        """
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "generated_at": row["generated_at"],
+        "report": json.loads(row["report_json"]),
     }
