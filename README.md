@@ -1,25 +1,39 @@
-# Football Prediction Engine
+# Football Prediction AI
 
-A data-driven football forecasting platform. The engine generates its own match probabilities and scoreline estimates from fixture, team, rating and historical match data. It does **not** ingest predictions or predicted scorelines from other prediction websites.
+An autonomous football forecasting platform. It collects permitted public football facts, builds its own match database, evaluates independent statistical and machine-learning models, and publishes only forecasts that pass data-quality and model-validation gates.
 
 ## Product scope
 
-- Daily shortlist of up to 10 fixtures, ranked by model suitability and forecast confidence.
-- Exact-score probability distributions, 1X2 probabilities, expected goals, totals and both-teams-to-score probabilities.
-- Public prediction history with immutable published snapshots and transparent results.
-- Admin workflow for data review, model runs and controlled publishing.
-- Model evaluation using chronological backtests, calibration and versioned model artifacts.
+- Autonomous collection of public fixtures and historical results.
+- Independent match modelling; no copied predictions, tips or scorelines from rival prediction websites.
+- Up to 10 daily exact-score forecasts, but fewer or none when the evidence is insufficient.
+- 1X2 probabilities, expected goals, scoreline distributions, goal totals and BTTS.
+- Immutable forecast history and separate actual-result reconciliation.
+- Chronological backtesting, calibration, model versioning and public performance reporting.
+- No administrator dashboard, manual match selection or manual forecast publishing.
 
 ## Architecture
 
-- `apps/web`: React + TypeScript + Vite public site and admin UI.
-- `services/api`: Python + FastAPI API and forecasting domain.
-- Firebase: Firestore persistence and Hosting; scheduled execution can be added with Cloud Scheduler / Cloud Run Jobs.
-- Data ingestion is isolated from forecasting. External match data providers supply facts (fixtures, results, team data), never third-party predictions.
+- `apps/web`: React + TypeScript + Vite public website.
+- `services/api`: Python + FastAPI, ingestion, storage and forecasting services.
+- `services/api/app/ingestion`: adapters for permitted public factual football datasets.
+- `services/api/app/models`: independent statistical model primitives.
+- Development persistence: SQLite with source provenance and checksums.
+- Production target: Cloud Run services/jobs, Cloud Scheduler and a persistent hosted database.
+
+## Data-source policy
+
+The initial adapter uses OpenFootball datasets released under CC0/public-domain terms:
+- `openfootball/football.json` for JSON fixtures and results in selected major European leagues.
+- `openfootball/world` for Football.TXT datasets, including historical Nigerian league seasons.
+
+The source repositories are community-maintained, not guaranteed live-score services. The system records the time and checksum of successful source fetches and checks fixture provenance against the latest successful snapshot. This measures our fetch recency, not necessarily the underlying dataset's update time; source-level update timestamps and competition completeness are not independently guaranteed. The system must withhold forecasts when evidence is stale, missing or ambiguous. The free Football-Data.co.uk CSV archive is intentionally excluded from automated AI training because its published fair-use notice disallows commercial/AI training projects using automated bots or scrapers.
 
 ## Repository status
 
-This repository starts with a development scaffold. Forecast quality is **not yet validated**. Do not present sample/demo predictions as betting advice or as proven model output. Production readiness requires a licensed, reliable data source, historical backtesting, calibration, security review, monitoring and a configured Firebase project.
+The `autonomous-ai-pipeline` branch contains the implemented ingestion, SQLite/Firestore storage adapters, four candidate model families, chronological rolling and holdout evaluation, forecast archiving, result reconciliation, governance checks, API security controls and automated CI/emulator tests. The branch is still pre-production: the public forecast endpoint intentionally returns no picks, publishing is hard-disabled, and no cloud environment has been deployed. Historical evaluation has demonstrated internal 1X2 gate eligibility for Poisson, Dixon–Coles and Elo, but the archived live-candidate sample has not yet settled and does not establish real-world predictive performance.
+
+Never present demo forecasts as proven performance or guaranteed outcomes.
 
 ## Development
 
@@ -30,7 +44,7 @@ npm install
 npm run dev
 ```
 
-### API
+### API and ingestion
 ```bash
 cd services/api
 python -m venv .venv
@@ -39,17 +53,90 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-API docs are available at `/docs` when the API is running.
+Run the local public-data ingestion job:
+```bash
+cd services/api
+python -m app.jobs.daily_pipeline
+```
 
-## Configuration
+The local database defaults to `services/api/data/football.sqlite3` when run from the API folder. Set `FOOTBALL_DB_PATH` to override it.
 
-Copy `.env.example` to `.env` where needed. Never commit service-account keys, API tokens, private keys or production secrets.
+Run tests:
+```bash
+cd services/api
+PYTHONPATH=. python -m unittest discover -s tests -v
+```
 
-## Roadmap
+## Production prerequisites
 
-1. Connect and validate a football data provider.
-2. Build historical data ingestion and team-strength features.
-3. Implement and backtest Dixon–Coles / Poisson and Elo baselines.
-4. Add probability calibration and model comparison.
-5. Build admin review and daily publishing workflow.
-6. Deploy to Firebase / Cloud Run after project credentials and billing configuration are supplied.
+A production deployment still requires a persistent database, a scheduler, monitoring, source-health alerts, security review and a configured hosting project. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
+
+## Model comparison and governance
+
+The forecasting engine now evaluates separate Poisson, Dixon–Coles and Elo candidates. Rolling-origin evaluation excludes all same-day and future results for each target date and reports Brier score and log loss against a historical-frequency baseline.
+
+Candidate promotion is deliberately conservative: the backtest must be chronological, contain at least 300 evaluated matches by default, and improve Brier score over baseline by at least 1%. If no candidate qualifies, publishing remains disabled. The current Dixon–Coles correction parameter is provisional and has not been fitted per league. No model has yet earned production promotion.
+
+## Running an evaluation from the locally collected database
+
+After ingestion has populated the SQLite database, run:
+
+```bash
+python -m app.jobs.evaluate_models
+```
+
+This performs a chronological model comparison, applies conservative promotion gates, and stores the report. The public API exposes the latest result at `/api/v1/system/model-status`. Publishing remains disabled regardless of evaluation outcome until the separate publication, result-settlement and operational safety pipeline is implemented.
+
+The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
+
+## Persistent production storage
+
+SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
+
+## Scheduled operation
+
+The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs factual data ingestion followed by model evaluation. It is designed to be triggered by Cloud Scheduler. Publishing is still disabled. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
+
+The public dashboard displays data-source freshness, model-evaluation status and whether forecast publishing is enabled. It does not expose administrative controls or manual prediction editing.
+
+## Independent holdout validation and calibration
+
+Model evaluation now uses disjoint target-date windows: rolling-origin comparison is restricted to the earlier dates, and a later walk-forward holdout is selected by unique match dates. The two target windows cannot overlap; matches on the same date remain in one segment, and every forecast uses only results strictly before its target date. Earlier holdout results may enter later holdout histories to simulate daily retraining. Holdout reports include Brier score, log loss, 1X2 accuracy, exact-score hit rate where applicable, and probability reliability bins / expected calibration error.
+
+Promotion requires explicitly separate rolling and holdout date windows, at least 30 distinct target dates and 300 evaluated matches in each window, at least 1% Brier improvement over the candidate's own matched baseline in both samples, and no worse log loss than the matched baseline in either window. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
+
+
+
+## Historical data-quality reporting
+
+The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Forecast publishing remains disabled.
+
+
+## Daily fixture freshness and ranking safeguards
+
+Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector remains capped at ten and skips fixtures that do not meet the model's historical sample requirements. This ranking measures available data depth, not predicted certainty or proven accuracy.
+
+## Archived forecast scoring
+
+When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Firestore storage integration and browser Security Rules have been tested against the local Firestore Emulator and in CI. This is not a substitute for a separately provisioned staging Firestore project, production IAM verification or cloud deployment.
+
+## Run a real-data model audit
+
+A manually triggered GitHub Actions workflow, **Historical Model Audit**, downloads the configured public OpenFootball datasets, runs ingestion, model evaluation and unpublished candidate generation against an ephemeral SQLite database, and uploads a JSON report artifact. It does not enable publishing or deploy anything.
+
+To run it, open **Actions → Historical Model Audit → Run workflow**, select `autonomous-ai-pipeline`, and start the run. When it finishes, download the `historical-model-audit` artifact and inspect source coverage, rolling/holdout windows, model metrics and promotion eligibility. The report artifact is retained for 14 days; no local database is committed.
+
+## Archived forecast evaluation and release readiness
+
+Settled candidate snapshots are evaluated with per-family 1X2 Brier score, log loss,
+outcome accuracy and calibration bins. Poisson and Dixon–Coles additionally receive
+exact-score and actual-score probability metrics. Logistic ML is archived when it has
+enough training history. Direct family comparisons use only snapshots containing
+valid probabilities for every candidate family. Competition-level comparisons are
+withheld until at least 30 matched snapshots exist. These descriptive reports never
+promote a model or enable publication.
+
+See [the engineering readiness audit](docs/READINESS_AUDIT.md) for known limitations,
+release gates and the deployment path. The project remains pre-production: live
+Firestore integration, cloud infrastructure, a completed restore drill and
+real-world predictive accuracy have not yet been validated.

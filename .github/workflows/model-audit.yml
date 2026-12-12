@@ -1,0 +1,51 @@
+name: Historical Model Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - autonomous-ai-pipeline
+    paths:
+      - ".github/workflows/model-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: historical-model-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      PYTHONPATH: .
+      FOOTBALL_STORAGE_BACKEND: sqlite
+      FOOTBALL_DB_PATH: data/football.sqlite3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/requirements.txt
+
+      - name: Install API dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Ingest public football data and evaluate candidates
+        run: python scripts/run_model_audit.py
+
+      - name: Upload real-data audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-model-audit
+          path: services/api/artifacts/model-audit.json
+          if-no-files-found: warn
+          retention-days: 14
