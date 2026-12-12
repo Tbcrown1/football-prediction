@@ -173,7 +173,14 @@ def chronological_backtest(
     ))
 
     model_scores: dict[str, dict[str, Any]] = {
-        name: {"brier": [], "log_loss": [], "baseline_brier": [], "exact_hits": 0, "score_rows": 0}
+        name: {
+            "brier": [],
+            "log_loss": [],
+            "baseline_brier": [],
+            "baseline_log_loss": [],
+            "exact_hits": 0,
+            "score_rows": 0,
+        }
         for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
     }
     baseline_brier: list[float] = []
@@ -201,6 +208,7 @@ def chronological_backtest(
         baseline_total = sum(counts) + 3.0
         baseline = [(count + 1.0) / baseline_total for count in counts]
         baseline_brier.append(_brier(baseline, actual))
+        baseline_log_loss = -log(max(baseline[actual], 1e-15))
 
         for name in ("poisson", "dixon_coles"):
             model = forecast[name]
@@ -209,6 +217,7 @@ def chronological_backtest(
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
+            metrics["baseline_log_loss"].append(baseline_log_loss)
             metrics["exact_hits"] += (
                 model["most_likely_score"] == f"{actual_home}-{actual_away}"
             )
@@ -221,6 +230,7 @@ def chronological_backtest(
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
+            metrics["baseline_log_loss"].append(baseline_log_loss)
             metrics["score_rows"] += 1
 
         # Fit once per competition/month on the first observed fixture date in
@@ -256,6 +266,10 @@ def chronological_backtest(
                 if metrics["baseline_brier"] else None
             ),
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
+            "baseline_log_loss": (
+                sum(metrics["baseline_log_loss"]) / len(metrics["baseline_log_loss"])
+                if metrics["baseline_log_loss"] else None
+            ),
             "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
             "exact_score_hit_rate": (
                 metrics["exact_hits"] / metrics["score_rows"]
@@ -313,6 +327,7 @@ def chronological_holdout_backtest(
         for name in model_names
     }
     baseline_scores: dict[str, list[float]] = {name: [] for name in model_names}
+    baseline_log_losses: dict[str, list[float]] = {name: [] for name in model_names}
     evaluated = 0
 
     for target in completed:
@@ -336,6 +351,7 @@ def chronological_holdout_backtest(
         counts = [prior_idx.count(i) for i in range(3)]
         denom = sum(counts) + 3.0
         baseline = [(count + 1.0) / denom for count in counts]
+        baseline_log_loss = -log(max(baseline[actual_idx], 1e-15))
         evaluated += 1
 
         for name in model_names:
@@ -350,6 +366,7 @@ def chronological_holdout_backtest(
             metrics["log_loss"].append(-log(max(probs[actual_idx], 1e-15)))
             metrics["outcome_hits"] += max(range(3), key=lambda i: probs[i]) == actual_idx
             baseline_scores[name].append(_brier(baseline, actual_idx))
+            baseline_log_losses[name].append(baseline_log_loss)
             if name in ("poisson", "dixon_coles"):
                 metrics["exact_hits"] += model["most_likely_score"] == f"{actual_home}-{actual_away}"
             for index, key in enumerate(outcomes):
@@ -400,6 +417,9 @@ def chronological_holdout_backtest(
         "holdout_start_date": holdout_start,
         "holdout_end_date": holdout_end,
         "holdout_target_match_count": len(holdout_targets),
+        "holdout_unique_dates": len({
+            _value(row, "match_date") for row in holdout_targets
+        }),
         "holdout_matches": evaluated,
         "evaluation_method": "walk_forward_chronological_holdout",
         "train_fraction_by_unique_date": train_fraction,
