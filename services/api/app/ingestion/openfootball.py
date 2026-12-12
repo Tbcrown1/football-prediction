@@ -54,7 +54,7 @@ def default_sources(today: date | None = None) -> list[SourceSpec]:
                 format="json",
             ))
 
-    for year in range(2023, start_year + 1):
+    for year in (2023, 2024, 2025):
         season = _season_label(year)
         sources.append(SourceSpec(
             competition="Nigeria Professional Football League",
@@ -109,7 +109,7 @@ def parse_openfootball_json(raw: str, spec: SourceSpec) -> list[dict[str, Any]]:
         full_time = score.get("ft") if isinstance(score, dict) else None
         home_goals = away_goals = None
         if (
-                        isinstance(full_time, list) and len(full_time) == 2
+            isinstance(full_time, list) and len(full_time) == 2
             and all(type(value) is int and value >= 0 for value in full_time)
         ):
             home_goals, away_goals = full_time
