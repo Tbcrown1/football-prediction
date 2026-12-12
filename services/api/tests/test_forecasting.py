@@ -144,8 +144,9 @@ class ForecastingTests(unittest.TestCase):
 
     def test_holdout_trains_ml_once_per_competition_and_date(self):
         prior = make_match("prior", "2025-08-01", "A FC", "B FC", 1, 0)
-        target_one = make_match("target-1", "2025-08-02", "A FC", "C FC", 1, 0)
-        target_two = make_match("target-2", "2025-08-02", "B FC", "D FC", 0, 0)
+        prior_two = make_match("prior-2", "2025-08-02", "C FC", "D FC", 0, 0)
+        target_one = make_match("target-1", "2025-08-03", "A FC", "C FC", 1, 0)
+        target_two = make_match("target-2", "2025-08-04", "B FC", "D FC", 0, 0)
         model = {
             "home_win": 0.5,
             "draw": 0.3,
@@ -169,13 +170,13 @@ class ForecastingTests(unittest.TestCase):
             patch("app.forecasting.ml_probabilities", return_value=model),
         ):
             report = chronological_holdout_backtest(
-                [prior, target_one, target_two],
+                [prior, prior_two, target_one, target_two],
                 train_fraction=0.5,
             )
 
         self.assertEqual(report["holdout_target_match_count"], 2)
         self.assertEqual(fit.call_count, 1)
-        self.assertEqual(fit.call_args.args[0], [prior])
+        self.assertEqual(fit.call_args.args[0], [prior, prior_two])
 
     def test_holdout_is_later_date_segment_and_reports_calibration(self):
         from app.forecasting import chronological_holdout_backtest
