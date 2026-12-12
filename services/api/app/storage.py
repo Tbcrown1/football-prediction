@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from hashlib import sha256
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,27 @@ def initialize(connection) -> None:
             CHECK (home_goals IS NULL OR home_goals >= 0),
             CHECK (away_goals IS NULL OR away_goals >= 0)
         );
+
+        CREATE TABLE IF NOT EXISTS match_observations (
+            observation_id TEXT PRIMARY KEY,
+            match_id TEXT NOT NULL,
+            competition TEXT NOT NULL,
+            season TEXT NOT NULL,
+            match_date TEXT NOT NULL,
+            kickoff_time TEXT,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            home_goals INTEGER,
+            away_goals INTEGER,
+            source TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (home_goals IS NULL OR home_goals >= 0),
+            CHECK (away_goals IS NULL OR away_goals >= 0)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_observations_fixture
+            ON match_observations(competition, season, match_date, home_team, away_team);
 
         CREATE INDEX IF NOT EXISTS idx_matches_comp_date
             ON matches(competition, match_date);
@@ -218,12 +240,42 @@ def save_source_snapshot(
     connection.commit()
 
 
+def _match_observation_id(match: dict[str, Any]) -> str:
+    """Stable content identity: changed scores/dates create a new observation."""
+    fields = {
+        key: match.get(key)
+        for key in (
+            "match_id", "competition", "season", "match_date", "kickoff_time",
+            "home_team", "away_team", "home_goals", "away_goals", "source",
+            "source_url",
+        )
+    }
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
+    """Persist every distinct source observation before updating the convenience view."""
     if not matches:
         return 0
 
     if not isinstance(connection, sqlite3.Connection):
         from google.cloud import firestore
+
+        # Preserve source observations independently of the latest-match view.
+        for offset in range(0, len(matches), 400):
+            chunk = matches[offset:offset + 400]
+            batch = connection.batch()
+            for match in chunk:
+                observation = dict(match)
+                observation_id = _match_observation_id(match)
+                observation["observation_id"] = observation_id
+                observation["observed_at"] = firestore.SERVER_TIMESTAMP
+                document = connection.collection(
+                    "match_observations"
+                ).document(observation_id)
+                batch.set(document, observation, merge=True)
+            batch.commit()
 
         written = 0
         for offset in range(0, len(matches), 400):
@@ -232,20 +284,16 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
                 connection.collection("matches").document(match["match_id"])
                 for match in chunk
             ]
-
             existing_by_id = {
                 snapshot.id: snapshot
                 for snapshot in connection.get_all(documents)
                 if snapshot.exists
             }
-
             batch = connection.batch()
-
             for match, document in zip(chunk, documents):
                 existing = existing_by_id.get(match["match_id"])
                 payload = dict(match)
                 payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
-
                 if existing is not None:
                     old_data = existing.to_dict() or {}
                     if payload.get("home_goals") is None:
@@ -254,16 +302,37 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
                         payload["away_goals"] = old_data.get("away_goals")
                 else:
                     payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
-
                 batch.set(document, payload, merge=True)
                 written += 1
-
             batch.commit()
-
         return written
 
     before = connection.total_changes
+    observations = []
+    for match in matches:
+        observations.append({
+            "observation_id": _match_observation_id(match),
+            **match,
+        })
 
+    connection.executemany(
+        """
+        INSERT OR IGNORE INTO match_observations (
+            observation_id, match_id, competition, season, match_date,
+            kickoff_time, home_team, away_team, home_goals, away_goals,
+            source, source_url
+        )
+        VALUES (
+            :observation_id, :match_id, :competition, :season, :match_date,
+            :kickoff_time, :home_team, :away_team, :home_goals, :away_goals,
+            :source, :source_url
+        )
+        """,
+        observations,
+    )
+
+    # Keep the existing matches collection/table as a latest-value convenience
+    # view for compatibility. Model training reads the preserved observations.
     connection.executemany(
         """
         INSERT INTO matches (
@@ -283,7 +352,6 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         """,
         matches,
     )
-
     connection.commit()
     return connection.total_changes - before
 
@@ -381,29 +449,51 @@ def source_health(
 
 
 def load_matches(connection) -> list[dict[str, Any]]:
+    """Load immutable source observations, with legacy fallback during migration."""
+    fields = (
+        "match_id", "competition", "season", "match_date", "kickoff_time",
+        "home_team", "away_team", "home_goals", "away_goals", "source",
+        "source_url",
+    )
     if not isinstance(connection, sqlite3.Connection):
-        rows = [
+        observations = [
+            document.to_dict()
+            for document in connection.collection("match_observations").stream()
+        ]
+        observed_match_ids = {row.get("match_id") for row in observations}
+        legacy = [
             document.to_dict()
             for document in connection.collection("matches").stream()
+            if document.id not in observed_match_ids
         ]
+        rows = observations + legacy
         rows.sort(key=lambda row: (
-            row.get("match_date", ""),
-            row.get("competition", ""),
-            row.get("home_team", ""),
-            row.get("away_team", ""),
+            row.get("match_date", ""), row.get("competition", ""),
+            row.get("home_team", ""), row.get("away_team", ""),
         ))
-        return rows
+        return [{key: row.get(key) for key in fields} for row in rows]
 
-    rows = connection.execute(
+    observations = connection.execute(
         """
         SELECT match_id, competition, season, match_date, kickoff_time,
                home_team, away_team, home_goals, away_goals, source, source_url
-        FROM matches
+        FROM match_observations
+        ORDER BY match_date, competition, home_team, away_team, observed_at
+        """
+    ).fetchall()
+    legacy = connection.execute(
+        """
+        SELECT match_id, competition, season, match_date, kickoff_time,
+               home_team, away_team, home_goals, away_goals, source, source_url
+        FROM matches AS m
+        WHERE NOT EXISTS (
+            SELECT 1 FROM match_observations AS o
+            WHERE o.match_id = m.match_id
+        )
         ORDER BY match_date, competition, home_team, away_team
         """
     ).fetchall()
-
-    return [dict(row) for row in rows]
+    return [dict(row) for row in [*observations, *legacy]]
 
 
 def save_model_evaluation(
