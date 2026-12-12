@@ -279,19 +279,18 @@ def select_unique_upcoming(
 def filter_fresh_source_fixtures(
     matches: Iterable[Any], sources: Iterable[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Keep fixture records only when their own source refreshed successfully.
+    """Keep only upcoming rows represented by each source's latest successful snapshot.
 
     Historical completed matches remain available to the training pipeline;
     this filter is intended for upcoming fixture candidates only.
     """
     source_rows = list(sources)
-
-    fresh_urls = {
-        row.get("source_url")
+    fresh_sources = {
+        row.get("source_url"): row
         for row in source_rows
         if row.get("fresh") is True and row.get("source_url")
     }
-
+    fresh_urls = set(fresh_sources)
     all_urls = {
         row.get("source_url")
         for row in source_rows
@@ -299,26 +298,41 @@ def filter_fresh_source_fixtures(
     }
 
     rows = list(matches)
+    eligible = []
+    stale_or_unknown = 0
+    not_in_latest_snapshot = 0
 
-    eligible = [
-        dict(row) if isinstance(row, dict) else {
-            field: _get(row, field)
-            for field in (
-                "match_id", "competition", "season", "match_date",
-                "kickoff_time", "home_team", "away_team",
-                "home_goals", "away_goals", "source", "source_url",
-            )
-        }
-        for row in rows
-        if _get(row, "source_url") in fresh_urls
-    ]
+    for row in rows:
+        source_url = _get(row, "source_url")
+        if source_url not in fresh_urls:
+            stale_or_unknown += 1
+            continue
+
+        current_checksum = fresh_sources[source_url].get("checksum")
+        row_checksum = _get(row, "source_checksum")
+        if current_checksum and row_checksum != current_checksum:
+            not_in_latest_snapshot += 1
+            continue
+
+        eligible.append(
+            dict(row) if isinstance(row, dict) else {
+                field: _get(row, field)
+                for field in (
+                    "match_id", "competition", "season", "match_date",
+                    "kickoff_time", "home_team", "away_team",
+                    "home_goals", "away_goals", "source", "source_url",
+                    "source_checksum",
+                )
+            }
+        )
 
     return eligible, {
         "source_count": len(source_rows),
         "fresh_source_count": len(fresh_urls),
         "known_source_count": len(all_urls),
         "fixture_records_considered": len(eligible),
-        "fixture_records_with_stale_or_unknown_source": len(rows) - len(eligible),
+        "fixture_records_with_stale_or_unknown_source": stale_or_unknown,
+        "fixture_records_not_in_latest_source_snapshot": not_in_latest_snapshot,
         "fresh_source_urls": sorted(fresh_urls),
         "blocked": not bool(fresh_urls),
     }
