@@ -1,8 +1,29 @@
 import unittest
-from app.ingestion.openfootball import SourceSpec, parse_football_txt, parse_openfootball_json
+from datetime import date
+from app.ingestion.openfootball import (
+    SourceSpec,
+    default_sources,
+    parse_football_txt,
+    parse_openfootball_json,
+)
 
 
 class OpenFootballIngestionTests(unittest.TestCase):
+    def test_default_nigeria_sources_are_limited_to_verified_seasons(self):
+        sources = default_sources(date(2026, 12, 12))
+        nigeria = [
+            source for source in sources
+            if source.competition == "Nigeria Professional Football League"
+        ]
+
+        self.assertEqual(
+            [source.season for source in nigeria],
+            ["2023-24", "2024-25", "2025-26"],
+        )
+        self.assertTrue(
+            all(source.url.endswith(f"{source.season}_ng1.txt") for source in nigeria)
+        )
+
     def test_json_completed_and_scheduled_matches(self):
         spec = SourceSpec("Test League", "2026-27", "https://example.test/league.json", "json")
         raw = """{
