@@ -71,8 +71,8 @@ class StorageTests(unittest.TestCase):
             }
             corrected = {**original, "home_goals": 2}
 
-            upsert_matches(connection, [original])
-            upsert_matches(connection, [corrected])
+            upsert_matches(connection, [original], source_checksum="snapshot-v1")
+            upsert_matches(connection, [corrected], source_checksum="snapshot-v2")
 
             observations = load_matches(connection)
             self.assertEqual(len(observations), 1)
@@ -80,6 +80,7 @@ class StorageTests(unittest.TestCase):
                 (observations[0]["home_goals"], observations[0]["away_goals"]),
                 (2, 0),
             )
+            self.assertEqual(observations[0]["source_checksum"], "snapshot-v2")
             preserved_versions = connection.execute(
                 "SELECT COUNT(*) FROM match_observations WHERE match_id='same-fixture'"
             ).fetchone()[0]
