@@ -2,7 +2,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.storage import connect, initialize, upsert_matches, count_matches, save_source_snapshot, source_health, load_matches
+from app.storage import (
+    connect,
+    count_matches,
+    initialize,
+    latest_forecast_performance,
+    load_matches,
+    save_forecast_performance,
+    save_source_snapshot,
+    source_health,
+    upsert_matches,
+)
 
 
 class StorageTests(unittest.TestCase):
@@ -51,6 +61,33 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(loaded[0]["source_url"], row["source_url"])
             connection.close()
 
+
+    def test_latest_forecast_performance_snapshot_round_trips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = connect(Path(tmp) / "performance.sqlite3")
+            initialize(connection)
+            self.assertIsNone(latest_forecast_performance(connection))
+
+            first = {"evaluated": True, "settled_forecast_count": 3}
+            second = {"evaluated": True, "settled_forecast_count": 5}
+            save_forecast_performance(connection, first)
+            save_forecast_performance(connection, second)
+
+            latest = latest_forecast_performance(connection)
+            self.assertEqual(latest["report"], second)
+            self.assertIsNotNone(latest["generated_at"])
+            connection.close()
+
+    def test_forecast_performance_snapshot_rejects_non_finite_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = connect(Path(tmp) / "invalid-performance.sqlite3")
+            initialize(connection)
+            with self.assertRaises(ValueError):
+                save_forecast_performance(
+                    connection,
+                    {"metric": float("nan")},
+                )
+            connection.close()
 
     def test_conflicting_source_versions_are_preserved_as_observations(self):
         with tempfile.TemporaryDirectory() as tmp:
