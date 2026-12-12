@@ -32,8 +32,16 @@ def evaluate_promotion_eligibility(
     window = backtest_report.get("evaluation_window") or {}
     rolling_start = window.get("rolling_start_date")
     rolling_end = window.get("rolling_end_date")
+    window_holdout_start = window.get("holdout_start_date")
     holdout_start = holdout_report.get("holdout_start_date")
     holdout_end = holdout_report.get("holdout_end_date")
+    if window_holdout_start != holdout_start:
+        return {
+            "eligible": False,
+            "promoted_model": None,
+            "reason": "Rolling and holdout reports must reference the same holdout boundary.",
+            "candidates": {},
+        }
     try:
         rolling_start_date = date.fromisoformat(rolling_start)
         rolling_end_date = date.fromisoformat(rolling_end)
