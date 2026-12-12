@@ -80,6 +80,24 @@ class ForecastArchiveTests(unittest.TestCase):
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0]["forecast"]["poisson"]["most_likely_score"], "2-1")
 
+    def test_snapshot_rejects_non_finite_values_before_backend_write(self):
+        record = self.record()
+        record["forecast"]["poisson"]["home_win"] = float("nan")
+
+        with self.assertRaises(ValueError):
+            save_forecast_snapshots(self.connection, [record])
+
+        self.assertEqual(list_forecast_snapshots(self.connection), [])
+
+    def test_snapshot_rejects_non_deterministic_forecast_identity(self):
+        record = self.record()
+        record["forecast_id"] = "not-the-deterministic-id"
+
+        with self.assertRaises(ValueError):
+            save_forecast_snapshots(self.connection, [record])
+
+        self.assertEqual(list_forecast_snapshots(self.connection), [])
+
     def test_scores_all_candidate_families_and_actual_score_probability(self):
         record = self.record()
         probabilities = [
