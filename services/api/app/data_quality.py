@@ -1,3 +1,4 @@
+
 """Fixture identity and factual-data quality checks.
 
 These checks are deliberately conservative: ambiguous fixture identities or
@@ -20,6 +21,16 @@ def _get(row: Any, key: str):
 
 def _normalise_name(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+
+
+def _valid_score(hg: Any, ag: Any) -> bool:
+    """Accept only two non-negative, genuine integer football scores."""
+    return (
+        type(hg) is int
+        and type(ag) is int
+        and hg >= 0
+        and ag >= 0
+    )
 
 
 def fixture_key(row: Any) -> tuple[str, str, str, str] | None:
@@ -50,35 +61,50 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
         if key is None:
             invalid_identity += 1
             continue
+
         groups[key].append(row)
         hg, ag = _get(row, "home_goals"), _get(row, "away_goals")
+
         if (hg is None) != (ag is None) or (
-            hg is not None and (not isinstance(hg, int) or not isinstance(ag, int) or hg < 0 or ag < 0)
+            hg is not None and not _valid_score(hg, ag)
         ):
             invalid_score += 1
         elif hg is not None:
             completed += 1
         elif key[1] > forecast_date:
             upcoming += 1
+
         by_competition[key[0]][str(_get(row, "season") or "unknown")] += 1
 
     duplicate_groups = []
     conflicting_groups = []
+
     for key, group in groups.items():
         if len(group) < 2:
             continue
+
         scores = {
             (_get(row, "home_goals"), _get(row, "away_goals"))
             for row in group
-            if _get(row, "home_goals") is not None and _get(row, "away_goals") is not None
+            if _get(row, "home_goals") is not None
+            and _get(row, "away_goals") is not None
         }
-        item = {"competition": key[0], "match_date": key[1],
-                "home_team": key[2], "away_team": key[3], "records": len(group)}
+
+        item = {
+            "competition": key[0],
+            "match_date": key[1],
+            "home_team": key[2],
+            "away_team": key[3],
+            "records": len(group),
+        }
         duplicate_groups.append(item)
+
         has_unplayed_record = any(
-            _get(row, "home_goals") is None and _get(row, "away_goals") is None
+            _get(row, "home_goals") is None
+            and _get(row, "away_goals") is None
             for row in group
         )
+
         if len(scores) > 1 or (scores and has_unplayed_record):
             conflicting_groups.append(item)
 
@@ -92,7 +118,8 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
         "completed_records": completed,
         "future_unplayed_records": upcoming,
         "competition_season_counts": {
-            competition: dict(seasons) for competition, seasons in sorted(by_competition.items())
+            competition: dict(seasons)
+            for competition, seasons in sorted(by_competition.items())
         },
         "duplicate_groups": duplicate_groups,
         "conflicting_groups": conflicting_groups,
@@ -110,11 +137,19 @@ def select_unique_upcoming(
     """
     rows = list(matches)
     audit = audit_match_data(rows, forecast_date=forecast_date)
+
     conflicts = {
-        (item["competition"], item["match_date"], item["home_team"], item["away_team"])
+        (
+            item["competition"],
+            item["match_date"],
+            item["home_team"],
+            item["away_team"],
+        )
         for item in audit["conflicting_groups"]
     }
+
     grouped: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
+
     for row in rows:
         key = fixture_key(row)
         if key is not None:
@@ -122,44 +157,69 @@ def select_unique_upcoming(
 
     selected = []
     excluded_conflicts = excluded_duplicates = excluded_invalid = 0
+
     for row in rows:
         key = fixture_key(row)
+
         if key is None:
             excluded_invalid += 1
             continue
+
         group = grouped[key]
+
         if key in conflicts:
             excluded_conflicts += 1
             continue
+
         if row is not group[0]:
             excluded_duplicates += 1
             continue
+
         if key[1] <= forecast_date:
             continue
-        if _get(row, "home_goals") is not None or _get(row, "away_goals") is not None:
+
+        if (
+            _get(row, "home_goals") is not None
+            or _get(row, "away_goals") is not None
+        ):
             continue
+
         if not _get(row, "match_id"):
             excluded_invalid += 1
             continue
-        selected.append(dict(row) if isinstance(row, dict) else {
-            field: _get(row, field) for field in (
-                "match_id", "competition", "season", "match_date", "kickoff_time",
-                "home_team", "away_team", "home_goals", "away_goals"
-            )
-        })
 
-    selected.sort(key=lambda row: (
-        row.get("match_date", ""), row.get("kickoff_time") or "99:99",
-        row.get("competition", ""), row.get("home_team", ""), row.get("away_team", "")
-    ))
+        selected.append(
+            dict(row) if isinstance(row, dict) else {
+                field: _get(row, field)
+                for field in (
+                    "match_id", "competition", "season", "match_date",
+                    "kickoff_time", "home_team", "away_team",
+                    "home_goals", "away_goals",
+                )
+            }
+        )
+
+    selected.sort(
+        key=lambda row: (
+            row.get("match_date", ""),
+            row.get("kickoff_time") or "99:99",
+            row.get("competition", ""),
+            row.get("home_team", ""),
+            row.get("away_team", ""),
+        )
+    )
+
     audit["selection_exclusions"] = {
         "conflicting_fixtures": excluded_conflicts,
         "duplicate_records": excluded_duplicates,
         "invalid_records": excluded_invalid,
-        "same_day_or_past_or_settled": max(0, len(rows) - len(selected) -
-                                             excluded_conflicts - excluded_duplicates -
-                                             excluded_invalid),
+        "same_day_or_past_or_settled": max(
+            0,
+            len(rows) - len(selected)
+            - excluded_conflicts - excluded_duplicates - excluded_invalid,
+        ),
     }
+
     return selected, audit
 
 
@@ -172,24 +232,34 @@ def filter_fresh_source_fixtures(
     this filter is intended for upcoming fixture candidates only.
     """
     source_rows = list(sources)
+
     fresh_urls = {
-        row.get("source_url") for row in source_rows
+        row.get("source_url")
+        for row in source_rows
         if row.get("fresh") is True and row.get("source_url")
     }
+
     all_urls = {
-        row.get("source_url") for row in source_rows if row.get("source_url")
+        row.get("source_url")
+        for row in source_rows
+        if row.get("source_url")
     }
+
     rows = list(matches)
+
     eligible = [
         dict(row) if isinstance(row, dict) else {
-            field: _get(row, field) for field in (
-                "match_id", "competition", "season", "match_date", "kickoff_time",
-                "home_team", "away_team", "home_goals", "away_goals",
-                "source", "source_url",
+            field: _get(row, field)
+            for field in (
+                "match_id", "competition", "season", "match_date",
+                "kickoff_time", "home_team", "away_team",
+                "home_goals", "away_goals", "source", "source_url",
             )
         }
-        for row in rows if _get(row, "source_url") in fresh_urls
+        for row in rows
+        if _get(row, "source_url") in fresh_urls
     ]
+
     return eligible, {
         "source_count": len(source_rows),
         "fresh_source_count": len(fresh_urls),
@@ -212,6 +282,7 @@ def rank_fixtures_by_history(
         match_date = _get(fixture, "match_date")
         home = _get(fixture, "home_team")
         away = _get(fixture, "away_team")
+
         prior = [
             row for row in history_rows
             if _get(row, "competition") == competition
@@ -219,8 +290,14 @@ def rank_fixtures_by_history(
             and _get(row, "home_goals") is not None
             and _get(row, "away_goals") is not None
         ]
-        home_sample = sum(1 for row in prior if _get(row, "home_team") == home)
-        away_sample = sum(1 for row in prior if _get(row, "away_team") == away)
+
+        home_sample = sum(
+            1 for row in prior if _get(row, "home_team") == home
+        )
+        away_sample = sum(
+            1 for row in prior if _get(row, "away_team") == away
+        )
+
         return (
             -min(home_sample, away_sample),
             -(home_sample + away_sample),
@@ -244,34 +321,53 @@ def unique_completed_history(matches: Iterable[Any]) -> list[dict[str, Any]]:
     """
     rows = list(matches)
     groups: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
+
     for row in rows:
         key = fixture_key(row)
         if key is not None:
             groups[key].append(row)
 
     result = []
+
     for group in groups.values():
         scores = set()
         invalid = False
+
         for row in group:
             hg, ag = _get(row, "home_goals"), _get(row, "away_goals")
+
             if hg is None and ag is None:
                 invalid = True
                 break
-            if not isinstance(hg, int) or not isinstance(ag, int) or hg < 0 or ag < 0:
+
+            if not _valid_score(hg, ag):
                 invalid = True
                 break
+
             scores.add((hg, ag))
+
         if invalid or len(scores) != 1:
             continue
+
         row = group[0]
-        result.append(dict(row) if isinstance(row, dict) else {
-            field: _get(row, field) for field in (
-                "match_id", "competition", "season", "match_date", "kickoff_time",
-                "home_team", "away_team", "home_goals", "away_goals"
-            )
-        })
-    return sorted(result, key=lambda row: (
-        row.get("match_date", ""), row.get("competition", ""),
-        row.get("home_team", ""), row.get("away_team", "")
-    ))
+
+        result.append(
+            dict(row) if isinstance(row, dict) else {
+                field: _get(row, field)
+                for field in (
+                    "match_id", "competition", "season", "match_date",
+                    "kickoff_time", "home_team", "away_team",
+                    "home_goals", "away_goals",
+                )
+            }
+        )
+
+    return sorted(
+        result,
+        key=lambda row: (
+            row.get("match_date", ""),
+            row.get("competition", ""),
+            row.get("home_team", ""),
+            row.get("away_team", ""),
+        ),
+    )

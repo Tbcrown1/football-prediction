@@ -17,6 +17,28 @@ class OpenFootballIngestionTests(unittest.TestCase):
         self.assertIsNone(rows[1]["home_goals"])
         self.assertEqual(rows[0]["kickoff_time"], "15:00")
 
+    def test_json_parser_rejects_boolean_scores(self):
+        spec = SourceSpec(
+            "Test League",
+            "2026-27",
+            "https://example.test/league.json",
+            "json",
+        )
+        raw = """{
+          "matches": [
+            {"date":"2026-08-01","team1":"Alpha FC","team2":"Beta FC","score":{"ft":[true,1]}},
+            {"date":"2026-08-02","team1":"Gamma FC","team2":"Delta FC","score":{"ft":[2,false]}}
+          ]
+        }"""
+
+        rows = parse_openfootball_json(raw, spec)
+
+        self.assertEqual(len(rows), 2)
+        self.assertIsNone(rows[0]["home_goals"])
+        self.assertIsNone(rows[0]["away_goals"])
+        self.assertIsNone(rows[1]["home_goals"])
+        self.assertIsNone(rows[1]["away_goals"])
+
     def test_text_parser_tracks_date_and_result(self):
         spec = SourceSpec("Nigeria League", "2025-26", "https://example.test/ng.txt", "football_txt")
         raw = """= Nigeria Professional League 2025/2026

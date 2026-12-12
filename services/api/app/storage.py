@@ -1,4 +1,5 @@
-"""Small SQLite persistence layer for the autonomous ingestion pipeline."""
+
+"""SQLite and Firestore persistence for the autonomous football pipeline."""
 from __future__ import annotations
 
 import json
@@ -17,9 +18,11 @@ def connect(db_path: str | Path | None = None):
             from google.cloud import firestore
         except ImportError as exc:
             raise RuntimeError(
-                "Firestore backend selected but google-cloud-firestore is not installed."
+                "Firestore backend selected but google-cloud-firestore "
+                "is not installed."
             ) from exc
         return firestore.Client()
+
     path = Path(db_path) if db_path else DEFAULT_DB
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -30,8 +33,8 @@ def connect(db_path: str | Path | None = None):
 
 def initialize(connection) -> None:
     if not isinstance(connection, sqlite3.Connection):
-        # Firestore is schemaless; collection documents are created on first write.
         return
+
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS matches (
@@ -51,17 +54,24 @@ def initialize(connection) -> None:
             CHECK (home_goals IS NULL OR home_goals >= 0),
             CHECK (away_goals IS NULL OR away_goals >= 0)
         );
+
         CREATE INDEX IF NOT EXISTS idx_matches_comp_date
             ON matches(competition, match_date);
+
         CREATE INDEX IF NOT EXISTS idx_matches_teams_date
             ON matches(home_team, away_team, match_date);
+
         CREATE TABLE IF NOT EXISTS source_snapshots (
             source_url TEXT PRIMARY KEY,
             checksum TEXT NOT NULL,
             fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             row_count INTEGER NOT NULL,
-            status TEXT NOT NULL
+            status TEXT NOT NULL,
+            last_attempt_at TEXT,
+            last_attempt_status TEXT,
+            last_error TEXT
         );
+
         CREATE TABLE IF NOT EXISTS model_evaluations (
             evaluation_id INTEGER PRIMARY KEY AUTOINCREMENT,
             evaluated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -71,62 +81,171 @@ def initialize(connection) -> None:
         );
         """
     )
+
+    # Migrate databases created before attempt tracking was introduced.
+    columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(source_snapshots)"
+        ).fetchall()
+    }
+
+    migrations = {
+        "last_attempt_at": "TEXT",
+        "last_attempt_status": "TEXT",
+        "last_error": "TEXT",
+    }
+
+    for column, definition in migrations.items():
+        if column not in columns:
+            connection.execute(
+                f"ALTER TABLE source_snapshots ADD COLUMN {column} {definition}"
+            )
+
+    connection.execute(
+        """
+        UPDATE source_snapshots
+        SET last_attempt_at = fetched_at,
+            last_attempt_status = status
+        WHERE last_attempt_at IS NULL
+        """
+    )
+
     connection.commit()
 
 
+
 def save_source_snapshot(
-    connection, source_url: str, checksum: str,
-    row_count: int, status: str = "ok",
+    connection,
+    source_url: str,
+    checksum: str,
+    row_count: int,
+    status: str = "ok",
+    error: str | None = None,
 ) -> None:
+    """Record fetch attempts without losing the last successful snapshot."""
+    if status not in {"ok", "failed"}:
+        raise ValueError("Status must be 'ok' or 'failed'.")
+
+    if status == "ok":
+        if error is not None:
+            raise ValueError("Successful snapshots cannot contain an error.")
+
+        if type(row_count) is not int or row_count < 0:
+            raise ValueError("row_count must be a non-negative integer.")
+
+        if not checksum:
+            raise ValueError("A successful snapshot requires a checksum.")
+
     if not isinstance(connection, sqlite3.Connection):
         from google.cloud import firestore
         from hashlib import sha256
+
         document_id = sha256(source_url.encode("utf-8")).hexdigest()
-        connection.collection("source_snapshots").document(document_id).set({
+        document = connection.collection(
+            "source_snapshots"
+        ).document(document_id)
+
+        payload = {
             "source_url": source_url,
-            "checksum": checksum,
-            "fetched_at": firestore.SERVER_TIMESTAMP,
-            "row_count": row_count,
-            "status": status,
-        })
+            "last_attempt_at": firestore.SERVER_TIMESTAMP,
+            "last_attempt_status": status,
+            "last_error": error if status == "failed" else None,
+        }
+
+        if status == "ok":
+            payload.update({
+                "checksum": checksum,
+                "fetched_at": firestore.SERVER_TIMESTAMP,
+                "row_count": row_count,
+                "status": "ok",
+            })
+        else:
+            existing = document.get()
+
+            if not existing.exists:
+                payload.update({
+                    "checksum": "",
+                    "fetched_at": None,
+                    "row_count": 0,
+                    "status": "failed",
+                })
+
+        document.set(payload, merge=True)
         return
-    connection.execute(
-        """
-        INSERT INTO source_snapshots(source_url, checksum, row_count, status)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(source_url) DO UPDATE SET
-            checksum=excluded.checksum,
-            fetched_at=CURRENT_TIMESTAMP,
-            row_count=excluded.row_count,
-            status=excluded.status
-        """,
-        (source_url, checksum, row_count, status),
-    )
+
+    if status == "ok":
+        connection.execute(
+            """
+            INSERT INTO source_snapshots (
+                source_url, checksum, fetched_at, row_count, status,
+                last_attempt_at, last_attempt_status, last_error
+            )
+            VALUES (
+                ?, ?, CURRENT_TIMESTAMP, ?, 'ok',
+                CURRENT_TIMESTAMP, 'ok', NULL
+            )
+            ON CONFLICT(source_url) DO UPDATE SET
+                checksum = excluded.checksum,
+                fetched_at = CURRENT_TIMESTAMP,
+                row_count = excluded.row_count,
+                status = 'ok',
+                last_attempt_at = CURRENT_TIMESTAMP,
+                last_attempt_status = 'ok',
+                last_error = NULL
+            """,
+            (source_url, checksum, row_count),
+        )
+    else:
+        connection.execute(
+            """
+            INSERT INTO source_snapshots (
+                source_url, checksum, fetched_at, row_count, status,
+                last_attempt_at, last_attempt_status, last_error
+            )
+            VALUES (
+                ?, '', '', 0, 'failed',
+                CURRENT_TIMESTAMP, 'failed', ?
+            )
+            ON CONFLICT(source_url) DO UPDATE SET
+                last_attempt_at = CURRENT_TIMESTAMP,
+                last_attempt_status = 'failed',
+                last_error = excluded.last_error
+            """,
+            (source_url, error),
+        )
+
     connection.commit()
 
 
 def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
     if not matches:
         return 0
+
     if not isinstance(connection, sqlite3.Connection):
         from google.cloud import firestore
+
         written = 0
-        # Stay below Firestore's 500-write batch limit.
         for offset in range(0, len(matches), 400):
             chunk = matches[offset:offset + 400]
             documents = [
                 connection.collection("matches").document(match["match_id"])
                 for match in chunk
             ]
+
             existing_by_id = {
-                snapshot.id: snapshot for snapshot in connection.get_all(documents)
+                snapshot.id: snapshot
+                for snapshot in connection.get_all(documents)
                 if snapshot.exists
             }
+
             batch = connection.batch()
+
             for match, document in zip(chunk, documents):
                 existing = existing_by_id.get(match["match_id"])
                 payload = dict(match)
                 payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
+
                 if existing is not None:
                     old_data = existing.to_dict() or {}
                     if payload.get("home_goals") is None:
@@ -135,100 +254,146 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
                         payload["away_goals"] = old_data.get("away_goals")
                 else:
                     payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
+
                 batch.set(document, payload, merge=True)
                 written += 1
+
             batch.commit()
+
         return written
+
     before = connection.total_changes
+
     connection.executemany(
         """
-        INSERT INTO matches(
+        INSERT INTO matches (
             match_id, competition, season, match_date, kickoff_time,
             home_team, away_team, home_goals, away_goals, source, source_url
-        ) VALUES (
+        )
+        VALUES (
             :match_id, :competition, :season, :match_date, :kickoff_time,
             :home_team, :away_team, :home_goals, :away_goals, :source, :source_url
         )
         ON CONFLICT(match_id) DO UPDATE SET
-            kickoff_time=excluded.kickoff_time,
-            home_goals=COALESCE(excluded.home_goals, matches.home_goals),
-            away_goals=COALESCE(excluded.away_goals, matches.away_goals),
-            source_url=excluded.source_url,
-            last_seen_at=CURRENT_TIMESTAMP
+            kickoff_time = excluded.kickoff_time,
+            home_goals = COALESCE(excluded.home_goals, matches.home_goals),
+            away_goals = COALESCE(excluded.away_goals, matches.away_goals),
+            source_url = excluded.source_url,
+            last_seen_at = CURRENT_TIMESTAMP
         """,
         matches,
     )
+
     connection.commit()
     return connection.total_changes - before
 
 
 def count_matches(connection) -> int:
     if not isinstance(connection, sqlite3.Connection):
-        aggregation = connection.collection("matches").count(alias="match_count")
+        aggregation = connection.collection("matches").count(
+            alias="match_count"
+        )
         result = aggregation.get()
         return int(result[0][0].value) if result else 0
-    return int(connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0])
+
+    return int(
+        connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
+    )
 
 
 def source_health(
     connection, *, max_age_hours: float = 72.0
 ) -> list[dict[str, Any]]:
-    """Return per-source freshness; freshness is not the same as completeness."""
+    """Report last successful fetch separately from the latest attempt."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    def make_health_record(row: dict[str, Any]) -> dict[str, Any]:
+        fetched_at = row.get("fetched_at")
+        last_attempt_at = row.get("last_attempt_at")
+
+        if fetched_at:
+            if isinstance(fetched_at, str):
+                fetched_at = datetime.fromisoformat(fetched_at)
+
+            if fetched_at.tzinfo is not None:
+                fetched_at = fetched_at.astimezone(
+                    timezone.utc
+                ).replace(tzinfo=None)
+
+            age_hours = max(
+                0.0, (now - fetched_at).total_seconds() / 3600
+            )
+        else:
+            age_hours = None
+
+        if last_attempt_at:
+            if isinstance(last_attempt_at, str):
+                last_attempt_at = datetime.fromisoformat(last_attempt_at)
+
+            if last_attempt_at.tzinfo is not None:
+                last_attempt_at = last_attempt_at.astimezone(
+                    timezone.utc
+                ).replace(tzinfo=None)
+
+        status = row.get("status", "unknown")
+
+        return {
+            "source_url": row.get("source_url"),
+            "fetched_at": fetched_at.isoformat() if fetched_at else None,
+            "row_count": row.get("row_count", 0),
+            "status": status,
+            "age_hours": round(age_hours, 2) if age_hours is not None else None,
+            "fresh": (
+                status == "ok"
+                and age_hours is not None
+                and age_hours <= max_age_hours
+            ),
+            "checksum": row.get("checksum", ""),
+            "last_attempt_at": (
+                last_attempt_at.isoformat() if last_attempt_at else None
+            ),
+            "last_attempt_status": row.get(
+                "last_attempt_status", status
+            ),
+            "last_error": row.get("last_error"),
+        }
+
     if not isinstance(connection, sqlite3.Connection):
-        results = []
-        for document in connection.collection("source_snapshots").stream():
-            row = document.to_dict()
-            fetched_at = row.get("fetched_at")
-            if fetched_at is None:
-                age_hours = float("inf")
-            else:
-                if fetched_at.tzinfo is not None:
-                    fetched_at = fetched_at.astimezone(timezone.utc).replace(tzinfo=None)
-                age_hours = max(0.0, (now - fetched_at).total_seconds() / 3600)
-            results.append({
-                "source_url": row.get("source_url"),
-                "fetched_at": fetched_at.isoformat() if fetched_at else None,
-                "row_count": row.get("row_count", 0),
-                "status": row.get("status", "unknown"),
-                "age_hours": round(age_hours, 2) if age_hours != float("inf") else None,
-                "fresh": row.get("status") == "ok" and age_hours <= max_age_hours,
-                "checksum": row.get("checksum", ""),
-            })
-        return sorted(results, key=lambda item: item["source_url"] or "")
+        results = [
+            make_health_record(document.to_dict())
+            for document in connection.collection("source_snapshots").stream()
+        ]
+        return sorted(
+            results,
+            key=lambda item: item["source_url"] or "",
+        )
+
     rows = connection.execute(
         """
-        SELECT source_url, checksum, fetched_at, row_count, status
-        FROM source_snapshots ORDER BY source_url
+        SELECT source_url, checksum, fetched_at, row_count, status,
+               last_attempt_at, last_attempt_status, last_error
+        FROM source_snapshots
+        ORDER BY source_url
         """
     ).fetchall()
-    results = []
-    for row in rows:
-        fetched_at = datetime.fromisoformat(row["fetched_at"])
-        if fetched_at.tzinfo is not None:
-            fetched_at = fetched_at.astimezone(timezone.utc).replace(tzinfo=None)
-        age_hours = max(0.0, (now - fetched_at).total_seconds() / 3600)
-        results.append({
-            "source_url": row["source_url"],
-            "fetched_at": row["fetched_at"],
-            "row_count": row["row_count"],
-            "status": row["status"],
-            "age_hours": round(age_hours, 2),
-            "fresh": row["status"] == "ok" and age_hours <= max_age_hours,
-            "checksum": row["checksum"],
-        })
-    return results
 
+    return [make_health_record(dict(row)) for row in rows]
 
 
 def load_matches(connection) -> list[dict[str, Any]]:
     if not isinstance(connection, sqlite3.Connection):
-        rows = [doc.to_dict() for doc in connection.collection("matches").stream()]
+        rows = [
+            document.to_dict()
+            for document in connection.collection("matches").stream()
+        ]
         rows.sort(key=lambda row: (
-            row.get("match_date", ""), row.get("competition", ""),
-            row.get("home_team", ""), row.get("away_team", "")
+            row.get("match_date", ""),
+            row.get("competition", ""),
+            row.get("home_team", ""),
+            row.get("away_team", ""),
         ))
         return rows
+
     rows = connection.execute(
         """
         SELECT match_id, competition, season, match_date, kickoff_time,
@@ -237,6 +402,7 @@ def load_matches(connection) -> list[dict[str, Any]]:
         ORDER BY match_date, competition, home_team, away_team
         """
     ).fetchall()
+
     return [dict(row) for row in rows]
 
 
@@ -248,6 +414,7 @@ def save_model_evaluation(
 ) -> None:
     if not isinstance(connection, sqlite3.Connection):
         from google.cloud import firestore
+
         connection.collection("model_evaluations").add({
             "created_at": firestore.SERVER_TIMESTAMP,
             "match_count": match_count,
@@ -255,6 +422,7 @@ def save_model_evaluation(
             "governance": governance,
         })
         return
+
     connection.execute(
         """
         INSERT INTO model_evaluations(match_count, report_json, governance_json)
@@ -272,17 +440,24 @@ def save_model_evaluation(
 def latest_model_evaluation(connection) -> dict[str, Any] | None:
     if not isinstance(connection, sqlite3.Connection):
         from google.cloud import firestore
+
         query = (
             connection.collection("model_evaluations")
-            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .order_by(
+                "created_at",
+                direction=firestore.Query.DESCENDING,
+            )
             .limit(1)
         )
+
         documents = list(query.stream())
         if not documents:
             return None
+
         document = documents[0]
         row = document.to_dict()
         created_at = row.get("created_at")
+
         return {
             "evaluation_id": document.id,
             "evaluated_at": created_at.isoformat() if created_at else None,
@@ -290,14 +465,20 @@ def latest_model_evaluation(connection) -> dict[str, Any] | None:
             "report": row.get("report", {}),
             "governance": row.get("governance", {}),
         }
+
     row = connection.execute(
         """
-        SELECT evaluation_id, evaluated_at, match_count, report_json, governance_json
-        FROM model_evaluations ORDER BY evaluation_id DESC LIMIT 1
+        SELECT evaluation_id, evaluated_at, match_count,
+               report_json, governance_json
+        FROM model_evaluations
+        ORDER BY evaluation_id DESC
+        LIMIT 1
         """
     ).fetchone()
+
     if row is None:
         return None
+
     return {
         "evaluation_id": row["evaluation_id"],
         "evaluated_at": row["evaluated_at"],

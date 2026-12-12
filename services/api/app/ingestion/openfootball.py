@@ -109,8 +109,8 @@ def parse_openfootball_json(raw: str, spec: SourceSpec) -> list[dict[str, Any]]:
         full_time = score.get("ft") if isinstance(score, dict) else None
         home_goals = away_goals = None
         if (
-            isinstance(full_time, list) and len(full_time) == 2
-            and all(isinstance(value, int) and value >= 0 for value in full_time)
+                        isinstance(full_time, list) and len(full_time) == 2
+            and all(type(value) is int and value >= 0 for value in full_time)
         ):
             home_goals, away_goals = full_time
         rows.append(_match_record(

@@ -117,7 +117,27 @@ class FixtureDataQualityTests(unittest.TestCase):
         ranked = rank_fixtures_by_history([weak, strong], history)
         self.assertEqual(ranked[0]["match_id"], "strong")
 
+    def test_training_history_rejects_boolean_scores(self):
+        rows = [
+            fixture("boolean-score", hg=True, ag=0, home="Gamma FC"),
+            fixture("valid-score", hg=2, ag=1),
+        ]
 
+        history = unique_completed_history(rows)
+
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["match_id"], "valid-score")
+
+    def test_training_history_rejects_negative_scores(self):
+        rows = [
+            fixture("negative-score", hg=-1, ag=0, home="Gamma FC"),
+            fixture("valid-score", hg=2, ag=1),
+        ]
+
+        history = unique_completed_history(rows)
+
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["match_id"], "valid-score")
 
 if __name__ == "__main__":
     unittest.main()
