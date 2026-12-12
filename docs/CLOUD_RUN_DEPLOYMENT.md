@@ -46,11 +46,13 @@ Create a separate Cloud Scheduler service account and grant it permission to exe
 gcloud run deploy football-prediction-api \
   --image "$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/api:latest" \
   --region "$REGION" --service-account "football-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
+  --ingress internal-and-cloud-load-balancing \
+  --max-instances 5 --concurrency 40 --memory 512Mi --cpu 1 --timeout 30s \
   --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,CORS_ORIGINS=https://your-frontend-domain.example" \
   --allow-unauthenticated
 ```
 
-Review CORS settings and API abuse controls before public launch. The API does not expose direct write operations to visitors.
+Before this service is exposed publicly, provision a global external Application Load Balancer with a serverless NEG and attach a Cloud Armor security policy with rate-based throttling/ban rules. The `internal-and-cloud-load-balancing` ingress setting prevents visitors from bypassing that edge policy through the direct Cloud Run URL. `--allow-unauthenticated` is intentional only for the read-only public GET API; there are no public write routes. Set the exact frontend HTTPS origin in `CORS_ORIGINS`. Production `/docs`, `/redoc` and `/openapi.json` routes are disabled, and security response headers are added by the API.
 
 
 ## 5. Deploy the public frontend
@@ -59,11 +61,11 @@ The React/Vite app is a static site. Netlify is one suitable host; any static ho
 
 For Netlify, configure:
 - Base directory: `apps/web`
-- Build command: `npm install && npm run build`
+- Build command: `npm ci && npm run build`
 - Publish directory: `apps/web/dist` (or `dist` if the host resolves paths relative to the base directory)
-- Build environment variable: `VITE_API_BASE_URL=https://YOUR-CLOUD-RUN-API-URL`
+- Required build environment variable: `VITE_API_BASE_URL=https://YOUR-PUBLIC-API-LOAD-BALANCER-URL`
 
-The API base URL is public configuration, not a secret. Never place Google service-account credentials or private keys in Vite environment variables.
+The API base URL is public configuration, not a secret. The production build fails if `VITE_API_BASE_URL` is missing, preventing a broken bundle that silently calls localhost. Never place Google service-account credentials or private keys in Vite environment variables.
 
 After the frontend receives its final domain, update the Cloud Run API's `CORS_ORIGINS` to that exact HTTPS origin and redeploy the API. Do not use the example domain literally. Test the website against the deployed API and verify browser requests succeed without CORS errors.
 
@@ -100,6 +102,9 @@ Grant the Scheduler service account `roles/run.invoker` on the job. Verify the a
 ## 7. Operational checks before public release
 
 - Confirm Firestore database region, backup/export plan and retention.
+- Verify the external load balancer, Cloud Armor rate policy and Cloud Run ingress restriction before allowing public traffic.
+- Verify API docs/schema routes are disabled in production, security headers are present, and CORS permits only the exact frontend origin.
+- Confirm the Cloud Run service runs as a non-root container user and has a maximum-instance/resource budget.
 - Verify Cloud Run service account permissions and Scheduler invocation.
 - Confirm source freshness and competition coverage in `/api/v1/system/data-health`.
 - Confirm the latest backtest and promotion decision in `/api/v1/system/model-status`.
