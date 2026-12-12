@@ -139,5 +139,51 @@ class FixtureDataQualityTests(unittest.TestCase):
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["match_id"], "valid-score")
 
+
+    def test_possible_rescheduled_fixture_is_quarantined(self):
+        previous_date = fixture(
+            "original-date",
+            date="2026-12-10",
+            hg=1,
+            ag=0,
+        )
+        moved_date = fixture(
+            "new-date",
+            date="2026-12-20",
+        )
+        rows = [previous_date, moved_date]
+
+        report = audit_match_data(rows, forecast_date="2026-12-11")
+        history = unique_completed_history(rows)
+        selected, selection_report = select_unique_upcoming(
+            rows,
+            forecast_date="2026-12-11",
+        )
+
+        self.assertEqual(report["possible_rescheduled_fixture_groups"], 1)
+        self.assertEqual(history, [])
+        self.assertEqual(selected, [])
+        self.assertEqual(
+            selection_report["selection_exclusions"]["possible_reschedules"],
+            2,
+        )
+
+    def test_conflicting_observations_for_same_fixture_are_not_trusted(self):
+        first = fixture("same-id", hg=1, ag=0)
+        second = fixture("same-id", hg=2, ag=0)
+        first["source_url"] = "https://source-a.test/league"
+        second["source_url"] = "https://source-b.test/league"
+
+        report = audit_match_data(
+            [first, second],
+            forecast_date="2026-12-11",
+        )
+
+        self.assertEqual(report["conflicting_result_groups"], 1)
+        self.assertEqual(
+            unique_completed_history([first, second]),
+            [],
+        )
+
 if __name__ == "__main__":
     unittest.main()
