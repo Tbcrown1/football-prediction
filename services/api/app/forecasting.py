@@ -394,6 +394,7 @@ def chronological_holdout_backtest(
     baseline_log_losses: dict[str, list[float]] = {name: [] for name in model_names}
     expected_home_errors: list[float] = []
     expected_away_errors: list[float] = []
+    holdout_ml_model_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
     evaluated = 0
 
     for target in completed:
@@ -405,8 +406,14 @@ def chronological_holdout_backtest(
         forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
         if forecast is None:
             continue
-        holdout_ml_model = fit_ml_model(history, competition)
-        holdout_ml = ml_probabilities(target, history, holdout_ml_model)
+        cache_key = (competition, target_date)
+        if cache_key not in holdout_ml_model_cache:
+            holdout_ml_model_cache[cache_key] = fit_ml_model(history, competition)
+        holdout_ml = ml_probabilities(
+            target,
+            history,
+            holdout_ml_model_cache[cache_key],
+        )
         actual_home, actual_away = int(_value(target, "home_goals")), int(_value(target, "away_goals"))
         actual_idx = _outcome_index(actual_home, actual_away)
         expected_home = forecast.get("expected_home_goals")
