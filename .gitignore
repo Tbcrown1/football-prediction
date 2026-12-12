@@ -14,6 +14,8 @@ service-account*.json
 *.key
 .DS_Store
 
+services/api/artifacts/
+
 # Local football data store (never commit collected datasets)
 data/
 *.sqlite3
