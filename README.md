@@ -103,7 +103,7 @@ The public dashboard displays data-source freshness, model-evaluation status and
 
 Model evaluation now uses disjoint target-date windows: rolling-origin comparison is restricted to the earlier dates, and a later walk-forward holdout is selected by unique match dates. The two target windows cannot overlap; matches on the same date remain in one segment, and every forecast uses only results strictly before its target date. Earlier holdout results may enter later holdout histories to simulate daily retraining. Holdout reports include Brier score, log loss, 1X2 accuracy, exact-score hit rate where applicable, and probability reliability bins / expected calibration error.
 
-Promotion requires explicitly separate rolling and holdout date windows, at least 300 evaluated matches in each, plus at least 1% Brier improvement over the candidate's own matched baseline in both samples. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
+Promotion requires explicitly separate rolling and holdout date windows, at least 30 distinct target dates and 300 evaluated matches in each window, at least 1% Brier improvement over the candidate's own matched baseline in both samples, and no worse log loss than the matched baseline in either window. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
 
 
 
