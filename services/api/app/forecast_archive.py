@@ -129,22 +129,60 @@ def settled_forecast_performance(
     head-to-head comparison. Competition results are suppressed below the
     configured minimum sample.
     """
-    if not isinstance(connection, sqlite3.Connection):
-        return {
-            "evaluated": False,
-            "reason": "Firestore performance evaluation is not implemented.",
-        }
+    from app.data_quality import unique_completed_history
+    from app.storage import load_matches
 
-    rows = connection.execute(
-        """
-        SELECT f.forecast_id, f.match_id, f.model_version, f.competition,
-               f.forecast_json, m.home_goals, m.away_goals
-        FROM forecast_archive AS f
-        JOIN matches AS m ON m.match_id = f.match_id
-        WHERE m.home_goals IS NOT NULL AND m.away_goals IS NOT NULL
-        ORDER BY f.generated_at, f.forecast_id
-        """
-    ).fetchall()
+    trusted_results = unique_completed_history(load_matches(connection))
+    results_by_match_id = {
+        row["match_id"]: row
+        for row in trusted_results
+        if row.get("match_id")
+    }
+
+    if isinstance(connection, sqlite3.Connection):
+        archive_rows = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT forecast_id, match_id, model_version, competition,
+                       generated_at, forecast_json
+                FROM forecast_archive
+                ORDER BY generated_at, forecast_id
+                """
+            ).fetchall()
+        ]
+        forecast_records = []
+        for row in archive_rows:
+            try:
+                forecast = json.loads(row.pop("forecast_json"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                forecast = {}
+            row["forecast"] = forecast
+            forecast_records.append(row)
+    else:
+        forecast_records = []
+        for document in connection.collection("forecast_archive").stream():
+            record = document.to_dict() or {}
+            record["forecast_id"] = document.id
+            forecast_records.append(record)
+
+    rows = []
+    for record in forecast_records:
+        actual = results_by_match_id.get(record.get("match_id"))
+        if actual is None:
+            continue
+        rows.append({
+            "forecast_id": record.get("forecast_id"),
+            "match_id": record.get("match_id"),
+            "model_version": record.get("model_version") or "unknown",
+            "competition": record.get("competition") or "Unknown",
+            "generated_at": record.get("generated_at") or "",
+            "forecast": record.get("forecast") if isinstance(record.get("forecast"), dict) else {},
+            "home_goals": actual["home_goals"],
+            "away_goals": actual["away_goals"],
+        })
+
+    rows.sort(key=lambda row: (str(row["generated_at"]), str(row["forecast_id"])))
 
     families = ("poisson", "dixon_coles", "elo", "ml_logistic")
 
@@ -225,7 +263,7 @@ def settled_forecast_performance(
     invalid_probability_count = 0
 
     for row in rows:
-        forecast = json.loads(row["forecast_json"])
+        forecast = row["forecast"]
         actual_home, actual_away = int(row["home_goals"]), int(row["away_goals"])
         actual = 0 if actual_home > actual_away else 1 if actual_home == actual_away else 2
         actual_score = f"{actual_home}-{actual_away}"
@@ -302,7 +340,9 @@ def settled_forecast_performance(
 
     return {
         "evaluated": True,
+        "archived_forecast_count": len(forecast_records),
         "settled_forecast_count": len(rows),
+        "unsettled_or_untrusted_forecast_count": len(forecast_records) - len(rows),
         "invalid_model_probability_records": invalid_probability_count,
         "matched_fixture_count_all_families": matched_count,
         "models": {family: summarize(metrics, family) for family, metrics in overall.items()},
@@ -318,6 +358,7 @@ def settled_forecast_performance(
         "note": (
             "Brier and log loss use 1X2 probabilities. Actual-score log loss is available "
             "only where a stored score matrix exists. This report never promotes a model "
-            "or enables publication. Firestore joins are not implemented."
+            "or enables publication. Settlement uses only unique, trusted completed results; "
+            "conflicting and possible rescheduled fixtures are excluded."
         ),
     }
