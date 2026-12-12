@@ -297,6 +297,14 @@ def chronological_holdout_backtest(
         }
     split_index = min(len(dates) - 1, max(1, int(len(dates) * train_fraction)))
     holdout_start = dates[split_index]
+    holdout_targets = [
+        row for row in completed
+        if _value(row, "match_date") >= holdout_start
+    ]
+    holdout_end = max(
+        (_value(row, "match_date") for row in holdout_targets),
+        default=None,
+    )
     outcomes = ("home_win", "draw", "away_win")
     model_names = ("poisson", "dixon_coles", "elo", "ml_logistic")
     scored: dict[str, dict[str, Any]] = {
@@ -390,6 +398,8 @@ def chronological_holdout_backtest(
         "chronological": True,
         "same_day_results_excluded": True,
         "holdout_start_date": holdout_start,
+        "holdout_end_date": holdout_end,
+        "holdout_target_match_count": len(holdout_targets),
         "holdout_matches": evaluated,
         "train_fraction_by_unique_date": train_fraction,
         "calibration_bins": calibration_bins,
