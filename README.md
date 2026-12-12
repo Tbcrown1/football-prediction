@@ -27,11 +27,11 @@ The initial adapter uses OpenFootball datasets released under CC0/public-domain 
 - `openfootball/football.json` for JSON fixtures and results in selected major European leagues.
 - `openfootball/world` for Football.TXT datasets, including historical Nigerian league seasons.
 
-The source repositories are community-maintained, not guaranteed live-score services. The system records source freshness and coverage and must not publish from stale or incomplete data. The free Football-Data.co.uk CSV archive is intentionally excluded from automated AI training because its published fair-use notice disallows commercial/AI training projects using automated bots or scrapers.
+The source repositories are community-maintained, not guaranteed live-score services. The system records the time and checksum of successful source fetches and checks fixture provenance against the latest successful snapshot. This measures our fetch recency, not necessarily the underlying dataset's update time; source-level update timestamps and competition completeness are not independently guaranteed. The system must withhold forecasts when evidence is stale, missing or ambiguous. The free Football-Data.co.uk CSV archive is intentionally excluded from automated AI training because its published fair-use notice disallows commercial/AI training projects using automated bots or scrapers.
 
 ## Repository status
 
-This is an evolving development implementation, not a production-ready or accuracy-validated prediction service. The first autonomous ingestion adapter and local SQLite persistence are being added on the `autonomous-ai-pipeline` branch. Forecast publishing remains disabled until data freshness, chronological backtesting, calibration and model-quality gates are implemented and passed.
+The `autonomous-ai-pipeline` branch contains the implemented ingestion, SQLite/Firestore storage adapters, four candidate model families, chronological rolling and holdout evaluation, forecast archiving, result reconciliation, governance checks, API security controls and automated CI/emulator tests. The branch is still pre-production: the public forecast endpoint intentionally returns no picks, publishing is hard-disabled, and no cloud environment has been deployed. Historical evaluation has demonstrated internal 1X2 gate eligibility for Poisson, Dixon–Coles and Elo, but the archived live-candidate sample has not yet settled and does not establish real-world predictive performance.
 
 Never present demo forecasts as proven performance or guaranteed outcomes.
 
@@ -118,7 +118,7 @@ Candidate generation now checks the provenance URL of every upcoming fixture aga
 
 ## Archived forecast scoring
 
-When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Live Firestore integration testing remains a release blocker.
+When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Firestore storage integration and browser Security Rules have been tested against the local Firestore Emulator and in CI. This is not a substitute for a separately provisioned staging Firestore project, production IAM verification or cloud deployment.
 
 ## Run a real-data model audit
 
