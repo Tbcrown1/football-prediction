@@ -52,5 +52,37 @@ class StorageTests(unittest.TestCase):
             connection.close()
 
 
+    def test_conflicting_source_versions_are_preserved_as_observations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connection = connect(Path(tmp) / "observations.sqlite3")
+            initialize(connection)
+            original = {
+                "match_id": "same-fixture",
+                "competition": "League",
+                "season": "2025-26",
+                "match_date": "2025-08-01",
+                "kickoff_time": None,
+                "home_team": "Alpha",
+                "away_team": "Beta",
+                "home_goals": 1,
+                "away_goals": 0,
+                "source": "openfootball",
+                "source_url": "https://example.test/data",
+            }
+            corrected = {**original, "home_goals": 2}
+
+            upsert_matches(connection, [original])
+            upsert_matches(connection, [corrected])
+
+            observations = load_matches(connection)
+            self.assertEqual(len(observations), 2)
+            self.assertEqual(
+                {(row["home_goals"], row["away_goals"]) for row in observations},
+                {(1, 0), (2, 0)},
+            )
+            self.assertEqual(count_matches(connection), 1)
+            connection.close()
+
+
 if __name__ == "__main__":
     unittest.main()
