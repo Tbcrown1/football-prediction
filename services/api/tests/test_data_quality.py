@@ -92,6 +92,29 @@ class FixtureDataQualityTests(unittest.TestCase):
         self.assertEqual(report["fixture_records_with_stale_or_unknown_source"], 1)
         self.assertFalse(report["blocked"])
 
+    def test_fixture_missing_from_latest_source_snapshot_is_filtered(self):
+        current = fixture("current")
+        current["source_url"] = "https://example.test/league.json"
+        current["source_checksum"] = "current-checksum"
+        removed = fixture("removed", home="Gamma FC")
+        removed["source_url"] = "https://example.test/league.json"
+        removed["source_checksum"] = "old-checksum"
+
+        eligible, report = filter_fresh_source_fixtures(
+            [current, removed],
+            [{
+                "source_url": "https://example.test/league.json",
+                "fresh": True,
+                "checksum": "current-checksum",
+            }],
+        )
+
+        self.assertEqual([row["match_id"] for row in eligible], ["current"])
+        self.assertEqual(
+            report["fixture_records_not_in_latest_source_snapshot"],
+            1,
+        )
+
     def test_no_fresh_sources_blocks_all_fixture_candidates(self):
         row = fixture("stale")
         row["source_url"] = "https://example.test/stale.json"
