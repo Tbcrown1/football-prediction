@@ -282,7 +282,7 @@ def upsert_matches(
         # Preserve source observations independently of the latest-match view.
         for offset in range(0, len(matches), 400):
             chunk = matches[offset:offset + 400]
-            batch = connection.batch()
+            observations = []
             for match in chunk:
                 observation = dict(match)
                 observation["source_checksum"] = source_checksum or ""
@@ -292,7 +292,19 @@ def upsert_matches(
                 document = connection.collection(
                     "match_observations"
                 ).document(observation_id)
-                batch.set(document, observation, merge=True)
+                observations.append((observation, document))
+
+            existing_ids = {
+                snapshot.id
+                for snapshot in connection.get_all(
+                    [document for _, document in observations]
+                )
+                if snapshot.exists
+            }
+            batch = connection.batch()
+            for observation, document in observations:
+                if document.id not in existing_ids:
+                    batch.set(document, observation)
             batch.commit()
 
         written = 0
