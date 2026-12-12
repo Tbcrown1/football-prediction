@@ -120,6 +120,12 @@ Candidate generation now checks the provenance URL of every upcoming fixture aga
 
 When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Live Firestore integration testing remains a release blocker.
 
+## Run a real-data model audit
+
+A manually triggered GitHub Actions workflow, **Historical Model Audit**, downloads the configured public OpenFootball datasets, runs ingestion, model evaluation and unpublished candidate generation against an ephemeral SQLite database, and uploads a JSON report artifact. It does not enable publishing or deploy anything.
+
+To run it, open **Actions → Historical Model Audit → Run workflow**, select `autonomous-ai-pipeline`, and start the run. When it finishes, download the `historical-model-audit` artifact and inspect source coverage, rolling/holdout windows, model metrics and promotion eligibility. The report artifact is retained for 14 days; no local database is committed.
+
 ## Archived forecast evaluation and release readiness
 
 Settled candidate snapshots are evaluated with per-family 1X2 Brier score, log loss,
@@ -131,6 +137,6 @@ withheld until at least 30 matched snapshots exist. These descriptive reports ne
 promote a model or enable publication.
 
 See [the engineering readiness audit](docs/READINESS_AUDIT.md) for known limitations,
-release gates and the deployment path. The project remains pre-production: CI has
-not yet been verified for the latest commits, Firestore performance joins are not
-implemented, and no cloud deployment or predictive accuracy claim has been validated.
+release gates and the deployment path. The project remains pre-production: live
+Firestore integration, cloud infrastructure, a completed restore drill and
+real-world predictive accuracy have not yet been validated.
