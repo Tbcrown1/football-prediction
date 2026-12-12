@@ -86,6 +86,10 @@ class EvaluateModelsTests(unittest.TestCase):
             result["evaluation"]["evaluation_window"]["rolling_end_date"],
             "2026-08-01",
         )
+        self.assertEqual(
+            result["evaluation"]["evaluation_window"]["rolling_unique_dates"],
+            1,
+        )
 
         save_evaluation.assert_called_once()
         self.assertEqual(save_evaluation.call_args.args[1], 2)
