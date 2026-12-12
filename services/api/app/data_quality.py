@@ -47,6 +47,31 @@ def fixture_key(row: Any) -> tuple[str, str, str, str] | None:
     return competition, match_date, home, away
 
 
+def _reschedule_key(row: Any) -> tuple[str, str, str, str] | None:
+    """Identify a home/away pairing within a competition season, ignoring date."""
+    competition = _normalise_name(_get(row, "competition"))
+    season = _normalise_name(_get(row, "season"))
+    home = _normalise_name(_get(row, "home_team"))
+    away = _normalise_name(_get(row, "away_team"))
+    if not all((competition, season, home, away)) or home == away:
+        return None
+    return competition, season, home, away
+
+
+def _possible_rescheduled_keys(rows: Iterable[Any]) -> set[tuple[str, str, str, str]]:
+    dates_by_pair: dict[tuple[str, str, str, str], set[str]] = defaultdict(set)
+    for row in rows:
+        key = _reschedule_key(row)
+        match_date = str(_get(row, "match_date") or "").strip()
+        if key is not None:
+            try:
+                date.fromisoformat(match_date)
+            except ValueError:
+                continue
+            dates_by_pair[key].add(match_date)
+    return {key for key, dates in dates_by_pair.items() if len(dates) > 1}
+
+
 def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str, Any]:
     """Summarise coverage and flag duplicate/conflicting factual fixtures."""
     rows = list(matches)
@@ -78,6 +103,25 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
 
     duplicate_groups = []
     conflicting_groups = []
+    reschedule_keys = _possible_rescheduled_keys(rows)
+    rescheduled_groups = []
+
+    reschedule_rows: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
+    for row in rows:
+        reschedule_key = _reschedule_key(row)
+        if reschedule_key is not None:
+            reschedule_rows[reschedule_key].append(row)
+
+    for key in sorted(reschedule_keys):
+        group = reschedule_rows[key]
+        rescheduled_groups.append({
+            "competition": key[0],
+            "season": key[1],
+            "home_team": key[2],
+            "away_team": key[3],
+            "dates": sorted({str(_get(row, "match_date")) for row in group}),
+            "records": len(group),
+        })
 
     for key, group in groups.items():
         if len(group) < 2:
@@ -113,6 +157,7 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
         "valid_fixture_groups": len(groups),
         "duplicate_fixture_groups": len(duplicate_groups),
         "conflicting_result_groups": len(conflicting_groups),
+        "possible_rescheduled_fixture_groups": len(rescheduled_groups),
         "invalid_fixture_identity_records": invalid_identity,
         "invalid_score_records": invalid_score,
         "completed_records": completed,
@@ -123,6 +168,7 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
         },
         "duplicate_groups": duplicate_groups,
         "conflicting_groups": conflicting_groups,
+        "possible_rescheduled_groups": rescheduled_groups,
         "forecast_date": forecast_date,
     }
 
@@ -147,6 +193,7 @@ def select_unique_upcoming(
         )
         for item in audit["conflicting_groups"]
     }
+    rescheduled = _possible_rescheduled_keys(rows)
 
     grouped: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
 
@@ -157,6 +204,7 @@ def select_unique_upcoming(
 
     selected = []
     excluded_conflicts = excluded_duplicates = excluded_invalid = 0
+    excluded_reschedules = 0
 
     for row in rows:
         key = fixture_key(row)
@@ -166,6 +214,9 @@ def select_unique_upcoming(
             continue
 
         group = grouped[key]
+        if _reschedule_key(row) in rescheduled:
+            excluded_reschedules += 1
+            continue
 
         if key in conflicts:
             excluded_conflicts += 1
@@ -211,12 +262,14 @@ def select_unique_upcoming(
 
     audit["selection_exclusions"] = {
         "conflicting_fixtures": excluded_conflicts,
+        "possible_reschedules": excluded_reschedules,
         "duplicate_records": excluded_duplicates,
         "invalid_records": excluded_invalid,
         "same_day_or_past_or_settled": max(
             0,
             len(rows) - len(selected)
-            - excluded_conflicts - excluded_duplicates - excluded_invalid,
+            - excluded_conflicts - excluded_reschedules
+            - excluded_duplicates - excluded_invalid,
         ),
     }
 
@@ -320,6 +373,7 @@ def unique_completed_history(matches: Iterable[Any]) -> list[dict[str, Any]]:
     excluded so duplicate ingestion cannot overweight model training.
     """
     rows = list(matches)
+    rescheduled = _possible_rescheduled_keys(rows)
     groups: dict[tuple[str, str, str, str], list[Any]] = defaultdict(list)
 
     for row in rows:
@@ -329,7 +383,9 @@ def unique_completed_history(matches: Iterable[Any]) -> list[dict[str, Any]]:
 
     result = []
 
-    for group in groups.values():
+    for key, group in groups.items():
+        if _reschedule_key(group[0]) in rescheduled:
+            continue
         scores = set()
         invalid = False
 
