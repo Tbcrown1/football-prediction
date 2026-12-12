@@ -25,13 +25,16 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - Possible rescheduled fixtures (same competition, season and ordered teams appearing on different dates) are reported and withheld from candidate selection and model history until reconciled.
 - The Nigeria source catalogue is restricted to the verified OpenFootball seasons 2023-24, 2024-25 and 2025-26; the unavailable 2026-27 URL is no longer generated.
 - Source-health tracking preserves the last successful snapshot separately from failed fetch attempts.
+- Archived forecast evaluation now uses the same trusted completed-result reconciliation on SQLite and Firestore. Conflicting results and possible rescheduled fixtures cannot be scored as settled outcomes.
+- The daily job materializes the latest forecast-performance report in the selected storage backend. The public read-only endpoint serves that snapshot rather than rescanning the full archive on every request.
+- Firestore performance evaluation has a unit-tested fake-client path; this does not replace a live Firestore emulator/project integration test.
 
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `9c205627dc70f3c481c547e55415aff247870c14`: all 49 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
-2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator now reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
+1. **Latest code CI passed.** GitHub Actions verified code commit `80c93ca4b7163ef77c3875e2b081bf502117c6c8`: all 53 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
+2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
 5. **The public data source is not a guaranteed live fixture/results feed.** Competition coverage, freshness and completeness must be checked continuously. Missing leagues and stale fixtures must remain withheld. Source-snapshot checksums now prevent a fixture removed from a newer successful source file from remaining eligible merely because its old record is still archived.
