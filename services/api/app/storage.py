@@ -331,6 +331,8 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         observations,
     )
 
+    before_matches = connection.total_changes
+
     # Keep the existing matches collection/table as a latest-value convenience
     # view for compatibility. Model training reads the preserved observations.
     connection.executemany(
@@ -353,7 +355,7 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         matches,
     )
     connection.commit()
-    return connection.total_changes - before
+    return connection.total_changes - before_matches
 
 
 def count_matches(connection) -> int:
