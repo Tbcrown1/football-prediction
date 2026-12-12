@@ -118,7 +118,7 @@ Candidate generation now checks the provenance URL of every upcoming fixture aga
 
 ## Archived forecast scoring
 
-When archived candidate fixtures later receive factual final scores, the SQLite performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles and Elo. It also reports exact-score hit rate and the probability assigned to the actual scoreline for score-matrix models. A matched-fixture count shows how many settled fixtures contain all three model families. These are descriptive metrics only: small samples do not establish superiority, and this evaluator does not enable publishing. Firestore performance joins are not yet implemented.
+When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Live Firestore integration testing remains a release blocker.
 
 ## Archived forecast evaluation and release readiness
 
