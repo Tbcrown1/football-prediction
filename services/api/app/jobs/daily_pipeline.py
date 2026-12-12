@@ -58,7 +58,11 @@ def run(sources: list[SourceSpec] | None = None) -> dict:
                 rows = parse_source(raw, spec)
                 checksum = source_checksum(raw)
 
-                upserted = upsert_matches(connection, rows)
+                upserted = upsert_matches(
+                    connection,
+                    rows,
+                    source_checksum=checksum,
+                )
 
                 save_source_snapshot(
                     connection,
