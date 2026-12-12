@@ -32,9 +32,9 @@ class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
                 cors.kwargs["allow_origins"],
                 ["https://football.example.test"],
             )
-            self.assertEqual(cors.options["allow_methods"], ["GET"])
-            self.assertEqual(cors.options["allow_headers"], ["Content-Type"])
-            self.assertFalse(cors.options["allow_credentials"])
+            self.assertEqual(cors.kwargs["allow_methods"], ["GET"])
+            self.assertEqual(cors.kwargs["allow_headers"], ["Content-Type"])
+            self.assertFalse(cors.kwargs["allow_credentials"])
 
             scope = {
                 "type": "http",
