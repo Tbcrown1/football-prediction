@@ -29,7 +29,7 @@ class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
                 if middleware.cls.__name__ == "CORSMiddleware"
             )
             self.assertEqual(
-                cors.options["allow_origins"],
+                cors.kwargs["allow_origins"],
                 ["https://football.example.test"],
             )
             self.assertEqual(cors.options["allow_methods"], ["GET"])
