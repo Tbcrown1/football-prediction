@@ -412,7 +412,9 @@ def chronological_holdout_backtest(
         forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
         if forecast is None:
             continue
-        cache_key = (competition, target_date)
+        # Retrain the holdout ML candidate once per competition/month. Feature
+        # vectors still use each target's strictly prior history.
+        cache_key = (competition, target_date[:7])
         if cache_key not in holdout_ml_model_cache:
             holdout_ml_model_cache[cache_key] = fit_ml_model(history, competition)
         holdout_ml = ml_probabilities(
@@ -548,7 +550,7 @@ def chronological_holdout_backtest(
         },
         "note": (
             "Each holdout forecast uses only completed results strictly before its target date. "
-            "Earlier holdout dates may enter later target histories to simulate daily retraining; "
+            "Earlier holdout dates may enter later target features; the ML candidate retrains monthly. "
             "the rolling-backtest target dates are a separate, earlier window."
         ),
     }
