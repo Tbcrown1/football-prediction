@@ -134,13 +134,22 @@ gcloud compute security-policies rules create 1000 \
   --rate-limit-threshold-interval-sec=60 \
   --conform-action=allow \
   --exceed-action=deny-429 \
-  --enforce-on-key=IP
+  --enforce-on-key=IP \
+  --preview
 
 gcloud compute backend-services update football-api-backend \
   --global --security-policy=football-api-policy
 ```
 
-The 120-requests-per-minute threshold is a provisional starting point, not a contractual quota. Preview and tune it against normal traffic and Cloud Armor request logs before enforcement. Replace `football-api-backend` with the actual backend service created for the serverless NEG. Cloud Armor supports both throttling and rate-based bans; start with throttling to reduce the risk of blocking legitimate visitors.
+The 120-requests-per-minute threshold is a provisional starting point, not a contractual quota. The rule is initially created in preview mode. Review Cloud Armor request logs against normal traffic, then enforce it only after tuning:
+
+```bash
+gcloud compute security-policies rules update 1000 \
+  --security-policy=football-api-policy \
+  --no-preview
+```
+
+Replace `football-api-backend` with the actual backend service created for the serverless NEG. Cloud Armor supports both throttling and rate-based bans; start with throttling to reduce the risk of blocking legitimate visitors. Rate thresholds are approximate abuse controls, not strict licensing quotas.
 
 Do not expose the default Cloud Run URL around the load balancer. The Cloud Run ingress restriction is required because direct access to a serverless service URL can otherwise bypass the Cloud Armor policy.
 
@@ -186,6 +195,17 @@ gcloud firestore backups schedules list \
 
 Firestore scheduled backups support up to 14 weeks of retention; PITR retains a seven-day recovery window. Both have storage/operation costs. Confirm billing and the required backup-schedule/PITR IAM permissions before enabling them.
 
-A restore operation creates a **new database**. Never overwrite the live database as the first recovery test. List backups, restore one to a separate database ID, then deploy a temporary API/job configuration with `FIRESTORE_DATABASE_ID=football-restore-test` and verify `/ready`, archived forecasts, source observations, model evaluations and the materialized performance report. Reapply and verify Firestore Security Rules and IAM on the restored database. Only after a documented restore drill should the backup plan be considered verified.
+A restore operation creates a **new database**. Never overwrite the live database as the first recovery test. List backups and restore one to a separate database ID:
+
+```bash
+gcloud firestore backups list --location="$REGION"
+
+BACKUP_ID="replace-with-a-listed-backup-id"
+gcloud firestore databases restore \
+  --source-backup="projects/$PROJECT_ID/locations/$REGION/backups/$BACKUP_ID" \
+  --destination-database="football-restore-test"
+```
+
+Then deploy a temporary API/job configuration with `FIRESTORE_DATABASE_ID=football-restore-test` and verify `/ready`, archived forecasts, source observations, model evaluations and the materialized performance report. Reapply and verify Firestore Security Rules and IAM on the restored database. Only after a documented restore drill should the backup plan be considered verified.
 
 The application reads `FIRESTORE_DATABASE_ID` so a staging or recovery deployment can target a non-default Firestore database without changing code. The normal production database ID remains `(default)` unless explicitly configured otherwise.
