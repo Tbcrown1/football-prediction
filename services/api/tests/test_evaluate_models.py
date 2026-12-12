@@ -20,6 +20,17 @@ class EvaluateModelsTests(unittest.TestCase):
             "away_goals": 1,
         }
 
+        holdout_match = {
+            "match_id": "holdout-1",
+            "competition": "Test League",
+            "season": "2026-27",
+            "match_date": "2026-08-02",
+            "home_team": "Epsilon FC",
+            "away_team": "Zeta FC",
+            "home_goals": 1,
+            "away_goals": 0,
+        }
+
         invalid_match = {
             "match_id": "invalid-1",
             "competition": "Test League",
@@ -31,9 +42,14 @@ class EvaluateModelsTests(unittest.TestCase):
             "away_goals": 0,
         }
 
-        raw_matches = [valid_match, invalid_match]
+        raw_matches = [valid_match, holdout_match, invalid_match]
         backtest_report = {"models": {}, "chronological": True}
-        holdout_report = {"models": {}, "chronological": True}
+        holdout_report = {
+            "models": {},
+            "chronological": True,
+            "holdout_start_date": "2026-08-02",
+            "holdout_end_date": "2026-08-02",
+        }
         governance_report = {"eligible": False, "promoted_model": None}
 
         with (
@@ -60,15 +76,19 @@ class EvaluateModelsTests(unittest.TestCase):
             result = evaluate_models.run()
 
         backtest.assert_called_once_with([valid_match])
-        holdout.assert_called_once_with([valid_match])
+        holdout.assert_called_once_with([valid_match, holdout_match])
 
-        self.assertEqual(result["stored_matches"], 2)
-        self.assertEqual(result["raw_completed_matches"], 2)
-        self.assertEqual(result["trusted_completed_matches"], 1)
+        self.assertEqual(result["stored_matches"], 3)
+        self.assertEqual(result["raw_completed_matches"], 3)
+        self.assertEqual(result["trusted_completed_matches"], 2)
         self.assertEqual(result["excluded_completed_matches"], 1)
+        self.assertEqual(
+            result["evaluation"]["evaluation_window"]["rolling_end_date"],
+            "2026-08-01",
+        )
 
         save_evaluation.assert_called_once()
-        self.assertEqual(save_evaluation.call_args.args[1], 1)
+        self.assertEqual(save_evaluation.call_args.args[1], 2)
         connection.close.assert_called_once()
 
 
