@@ -173,6 +173,10 @@ class ForecastingTests(unittest.TestCase):
         self.assertIn("calibration", report["models"]["poisson"])
         self.assertIn("ml_logistic", report["models"])
         self.assertGreater(report["models"]["ml_logistic"]["evaluated_matches"], 0)
+        self.assertGreater(report["holdout_unique_dates"], 0)
+        self.assertIsNotNone(report["models"]["poisson"]["score_log_loss"])
+        self.assertIsNotNone(report["models"]["poisson"]["baseline_log_loss"])
+        self.assertGreater(report["expected_goals"]["evaluated_matches"], 0)
         self.assertIn("expected_calibration_error",
                       report["models"]["poisson"]["calibration"]["draw"])
 
