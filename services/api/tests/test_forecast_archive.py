@@ -10,6 +10,34 @@ from app.forecast_archive import (
 from app.storage import connect, initialize, upsert_matches
 
 
+class FakeSnapshot:
+    def __init__(self, document_id, data):
+        self.id = document_id
+        self._data = data
+
+    def to_dict(self):
+        return dict(self._data)
+
+
+class FakeCollection:
+    def __init__(self, records):
+        self.records = records
+
+    def stream(self):
+        return [
+            FakeSnapshot(record.get("forecast_id") or record.get("observation_id") or str(index), record)
+            for index, record in enumerate(self.records)
+        ]
+
+
+class FakeFirestore:
+    def __init__(self, collections):
+        self.collections = collections
+
+    def collection(self, name):
+        return FakeCollection(self.collections.get(name, []))
+
+
 class ForecastArchiveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -90,6 +118,68 @@ class ForecastArchiveTests(unittest.TestCase):
         self.assertEqual(report["models"]["dixon_coles"]["exact_score_hits"], 1)
         self.assertEqual(report["models"]["elo"]["evaluated_matches"], 1)
         self.assertEqual(report["models"]["ml_logistic"]["evaluated_matches"], 1)
+
+    def test_conflicting_source_results_are_excluded_from_performance(self):
+        record = self.record()
+        save_forecast_snapshots(self.connection, [record])
+        base = {
+            "match_id": "fixture-1",
+            "competition": "Test League",
+            "season": "2026",
+            "match_date": "2026-12-12",
+            "kickoff_time": "18:00",
+            "home_team": "Alpha",
+            "away_team": "Beta",
+            "home_goals": 2,
+            "away_goals": 1,
+            "source": "openfootball",
+        }
+        upsert_matches(self.connection, [{
+            **base,
+            "source_url": "https://source-a.test/league",
+        }])
+        upsert_matches(self.connection, [{
+            **base,
+            "home_goals": 1,
+            "source_url": "https://source-b.test/league",
+        }])
+
+        report = settled_forecast_performance(self.connection)
+
+        self.assertEqual(report["settled_forecast_count"], 0)
+        self.assertEqual(report["unsettled_or_untrusted_forecast_count"], 1)
+        self.assertEqual(report["models"]["poisson"]["evaluated_matches"], 0)
+
+    def test_firestore_performance_joins_immutable_forecasts_to_trusted_results(self):
+        record = self.record()
+        observation = {
+            "observation_id": "observation-1",
+            "match_id": "fixture-1",
+            "competition": "Test League",
+            "season": "2026",
+            "match_date": "2026-12-12",
+            "kickoff_time": "18:00",
+            "home_team": "Alpha",
+            "away_team": "Beta",
+            "home_goals": 2,
+            "away_goals": 1,
+            "source": "openfootball",
+            "source_url": "https://source.test/league",
+            "source_checksum": "checksum",
+            "observed_at": "2026-12-12T10:00:00+00:00",
+        }
+        connection = FakeFirestore({
+            "forecast_archive": [record],
+            "match_observations": [observation],
+            "matches": [],
+        })
+
+        report = settled_forecast_performance(connection)
+
+        self.assertTrue(report["evaluated"])
+        self.assertEqual(report["archived_forecast_count"], 1)
+        self.assertEqual(report["settled_forecast_count"], 1)
+        self.assertEqual(report["models"]["poisson"]["evaluated_matches"], 1)
 
     def test_results_are_joined_without_mutating_forecast(self):
         record = self.record()
