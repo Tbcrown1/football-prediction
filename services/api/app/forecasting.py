@@ -405,6 +405,10 @@ def chronological_holdout_backtest(
                 sum(baseline_scores[name]) / len(baseline_scores[name])
                 if baseline_scores[name] else None
             ),
+            "baseline_log_loss": (
+                sum(baseline_log_losses[name]) / len(baseline_log_losses[name])
+                if baseline_log_losses[name] else None
+            ),
             "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
             "exact_score_hit_rate": metrics["exact_hits"] / count if count and name in ("poisson", "dixon_coles") else None,
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
