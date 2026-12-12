@@ -27,7 +27,7 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - Source-health tracking preserves the last successful snapshot separately from failed fetch attempts.
 - Archived forecast evaluation now uses the same trusted completed-result reconciliation on SQLite and Firestore. Conflicting results and possible rescheduled fixtures cannot be scored as settled outcomes.
 - The daily job materializes the latest forecast-performance report in the selected storage backend. The public read-only endpoint serves that snapshot rather than rescanning the full archive on every request.
-- Firestore performance evaluation has a unit-tested fake-client path; this does not replace a live Firestore emulator/project integration test.
+- Firestore performance evaluation has unit tests and an actual Firestore Emulator integration test covering source snapshot failure preservation, immutable fixture observations, evaluation storage and materialized performance snapshots. The emulator test runs in GitHub Actions; this does not replace a separately provisioned staging/production Firestore project or IAM verification.
 - The API container now runs as a non-root UID and retains a writable local data directory for SQLite development.
 - Production API mode disables interactive docs/OpenAPI routes, restricts CORS to configured origins and GET requests, and adds baseline security response headers.
 - Netlify and Firebase Hosting configurations now emit baseline browser security headers. Production Vite builds require an explicit `VITE_API_BASE_URL`; CI and hosting use `npm ci` with the committed lockfile.
@@ -62,11 +62,11 @@ The run used an ephemeral SQLite database and public OpenFootball files. It does
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `0600c809e9a11ecf2eb2940c8c4c40ec088d9093`: all 66 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
-2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
-3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
-4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
-5. **The public data source is not a guaranteed live fixture/results feed.** Competition coverage, freshness and completeness must be checked continuously. Missing leagues and stale fixtures must remain withheld. Source-snapshot checksums now prevent a fixture removed from a newer successful source file from remaining eligible merely because its old record is still archived.
+1. **Latest repository CI passed.** GitHub Actions run [48998675054](https://github.com/Tbcrown1/football-prediction/actions/runs/48998675054) on commit `fe7f4631bf2f02bcd96b0410f0e0ec8b3f159a63` completed successfully. The backend unit-test job, frontend production build and Firestore Emulator integration/security-rules job all passed. The associated pull-request checks also passed. This verifies CI and emulator behavior, not a hosted cloud deployment.
+2. **Firestore application paths have emulator coverage.** The real SDK integration test exercises source snapshot failure preservation, immutable source observations and revisions, model-evaluation persistence and materialized performance snapshots. Separate Rules Unit Testing checks public reads of published forecasts and denies client writes and access to operational collections. A hosted staging project, IAM review and restore drill remain outstanding.
+3. **No live staging or production environment exists.** No Cloud project, hosted Firestore database, Artifact Registry, Cloud Run service/job, Scheduler, external load balancer, Cloud Armor policy or production hosting environment has been provisioned or verified. The Dockerfile has been inspected but an actual image build has not been verified.
+4. **No model has demonstrated production-grade prospective performance.** The historical audit found three model families eligible under internal 1X2 gates, but the ten archived candidate forecasts had zero trusted settlements at audit time. A meaningful live forecast sample, ongoing calibration review and reliable current data are still required. Publishing remains disabled.
+5. **The public data source is not a guaranteed live fixture/results feed.** The 72-hour gate measures successful fetch recency, not the underlying dataset's own update time. Competition coverage and completeness are not guaranteed. Source-snapshot checksums prevent fixtures removed from a newer successful snapshot from remaining eligible solely because an old record remains archived; they do not prove that the upstream data itself is current.
 
 ### Medium priority
 
@@ -88,17 +88,17 @@ Do not enable public forecast publishing until all of the following are evidence
 - All four model families have rolling evaluation and the independent chronological holdout where sufficient history exists; ML is omitted when training requirements are not met.
 - Rolling and independent holdout sample thresholds pass against matched historical baselines.
 - Competition-level reporting has enough matched samples and calibration is acceptable.
-- Firestore performance reporting passes unit tests and must also pass live Firestore integration tests and IAM verification if Firestore is the selected backend.
+- Firestore storage and Security Rules integration tests pass against the local emulator in CI; a separate hosted staging Firestore integration run and least-privilege IAM verification are still required if Firestore is the selected backend.
 - Deployment, IAM, CORS, secrets, backups, monitoring, rate limiting and rollback are verified.
 - Public API responses expose only approved published forecasts; candidate archive data remains private.
 
 ## Recommended finalization path
 
-1. Clone `autonomous-ai-pipeline` in VS Code and repeat the API tests and frontend production build locally.
-2. Configure a staging Google Cloud project, Firestore and frontend host; keep production publishing disabled.
-3. Run live Firestore integration tests and verify backups, monitoring, rate limits and rollback.
-4. **Completed 2026-12-12:** the Historical Model Audit ran against public data and its report was inspected. Poisson passed the configured 1X2 gates, but the 10 archived candidate forecasts have not yet settled; continue collecting immutable forecast snapshots and measure them against trusted final results before any public release decision.
-5. Review and merge the draft pull request only after the release gates are met.
-6. Deploy to staging first. Make a separate release decision before any production launch or forecast publishing.
+1. Keep the development branch as the release candidate; do not repeat already-passing local installs or test suites without a code change or a specific failure to investigate.
+2. When the owner is ready to authorize cloud spending and account access, provision a separate staging Google Cloud project, Firestore database and staging frontend/API. Keep publishing disabled.
+3. Execute the daily pipeline in staging and verify current-source coverage, generated candidate archives, trusted result settlement, performance snapshots, IAM, backups/restore, monitoring, edge rate limits and rollback.
+4. **Completed 2026-12-12:** the Historical Model Audit ran against public data and its report was inspected. Poisson, Dixon–Coles and Elo passed the configured 1X2 eligibility gates, but the ten archived candidate forecasts had not settled at audit time. Continue collecting immutable forecasts and evaluate them against trusted final results before any public release decision.
+5. Reconcile the draft pull request's description and review the complete change set before deciding whether to mark it ready and merge. No merge is implied by this audit.
+6. Deploy to staging first. Production deployment and any public forecast publishing require separate explicit release approval after the gates are evidenced.
 
 This audit is based on repository code and available GitHub workflow metadata. It is not a claim that tests, cloud deployment, production security review or predictive accuracy have been independently verified.
