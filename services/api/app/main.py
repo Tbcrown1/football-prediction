@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from collections import defaultdict
-from fastapi import FastAPI
+import sqlite3
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.data_quality import audit_match_data, unique_completed_history
@@ -62,7 +63,44 @@ async def security_headers(request, call_next):
 
 @app.get("/health")
 def health():
+    """Liveness endpoint; it does not depend on external storage."""
     return {"status": "ok", "environment": settings.app_env}
+
+
+def _check_storage_readiness(connection) -> str:
+    """Verify that the configured storage backend accepts a lightweight read."""
+    if isinstance(connection, sqlite3.Connection):
+        connection.execute("SELECT 1").fetchone()
+        return "sqlite"
+
+    next(
+        connection.collection("source_snapshots").limit(1).stream(),
+        None,
+    )
+    return "firestore"
+
+
+@app.get("/ready")
+def readiness():
+    """Readiness endpoint; returns 503 when the configured storage is unavailable."""
+    connection = None
+    try:
+        connection = connect()
+        initialize(connection)
+        backend = _check_storage_readiness(connection)
+        return {
+            "status": "ready",
+            "storage_backend": backend,
+            "checks": {"storage_read": "ok"},
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Configured storage backend is unavailable.",
+        ) from exc
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 @app.get("/api/v1/forecasts/today")
