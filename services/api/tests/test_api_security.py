@@ -1,5 +1,6 @@
 import importlib
 import os
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,40 @@ from starlette.responses import Response
 
 
 class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
+    def test_storage_readiness_checks_sqlite_and_firestore(self):
+        import app.main as main
+
+        with sqlite3.connect(":memory:") as connection:
+            self.assertEqual(
+                main._check_storage_readiness(connection),
+                "sqlite",
+            )
+
+        class FakeQuery:
+            def limit(self, count):
+                self.limit_count = count
+                return self
+
+            def stream(self):
+                return iter([])
+
+        class FakeFirestore:
+            def __init__(self):
+                self.query = FakeQuery()
+                self.collection_name = None
+
+            def collection(self, name):
+                self.collection_name = name
+                return self.query
+
+        firestore = FakeFirestore()
+        self.assertEqual(
+            main._check_storage_readiness(firestore),
+            "firestore",
+        )
+        self.assertEqual(firestore.collection_name, "source_snapshots")
+        self.assertEqual(firestore.query.limit_count, 1)
+
     async def test_production_disables_schema_routes_and_sets_security_headers(self):
         with patch.dict(
             os.environ,
