@@ -96,6 +96,8 @@ def evaluate_promotion_eligibility(
         holdout = holdout_models.get(name, {})
         rolling_count = int(metrics.get("evaluated_matches") or 0)
         holdout_count = int(holdout.get("evaluated_matches") or 0)
+        rolling_model_dates = int(metrics.get("evaluated_unique_dates") or 0)
+        holdout_model_dates = int(holdout.get("evaluated_unique_dates") or 0)
         rolling_brier = metrics.get("brier_score")
         rolling_log_loss = metrics.get("log_loss")
         rolling_baseline_log_loss = metrics.get("baseline_log_loss")
@@ -117,6 +119,8 @@ def evaluate_promotion_eligibility(
         passed = (
             rolling_count >= minimum_matches
             and holdout_count >= minimum_matches
+            and rolling_model_dates >= minimum_unique_dates
+            and holdout_model_dates >= minimum_unique_dates
             and rolling_brier is not None and rolling_log_loss is not None
             and rolling_baseline_log_loss is not None
             and holdout_brier is not None and holdout_log_loss is not None
@@ -131,6 +135,8 @@ def evaluate_promotion_eligibility(
         candidates[name] = {
             "rolling_matches": rolling_count,
             "holdout_matches": holdout_count,
+            "rolling_unique_dates": rolling_model_dates,
+            "holdout_unique_dates": holdout_model_dates,
             "rolling_brier_improvement": rolling_improvement,
             "holdout_brier_improvement": holdout_improvement,
             "rolling_log_loss": rolling_log_loss,
