@@ -1,7 +1,7 @@
 """Conservative promotion gates for independently evaluated forecast models.
 
 Promotion requires rolling-origin evidence and a separate, non-overlapping later-date walk-forward holdout.
-Forecast publishing remains disabled elsewhere until a separately reviewed release.
+Promotion also requires 30 distinct target dates per window, 300 matched fixtures per model, at least 1% Brier improvement in both windows, and no log-loss degradation against the matched baseline. Forecast publishing remains disabled until a separately reviewed release.
 """
 from __future__ import annotations
 
