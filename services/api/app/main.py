@@ -3,10 +3,10 @@ from collections import defaultdict
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from app.forecast_archive import initialize_archive, settled_forecast_performance
 from app.data_quality import audit_match_data, unique_completed_history
 from app.storage import (
     connect, initialize, source_health, latest_model_evaluation, load_matches,
+    latest_forecast_performance,
 )
 
 
@@ -133,7 +133,17 @@ def forecast_performance():
     connection = connect()
     try:
         initialize(connection)
-        initialize_archive(connection)
-        return settled_forecast_performance(connection)
+        latest = latest_forecast_performance(connection)
+        if latest is None:
+            return {
+                "evaluated": False,
+                "reason": "No scheduled forecast-performance snapshot has been recorded yet.",
+                "publishing_enabled": False,
+            }
+        return {
+            **latest["report"],
+            "snapshot_generated_at": latest["generated_at"],
+            "publishing_enabled": False,
+        }
     finally:
         connection.close()
