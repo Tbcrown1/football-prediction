@@ -42,6 +42,22 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - Holdout ML training is cached per competition/month; each fixture still receives features built only from results strictly before its target date.
 - A manually triggered **Historical Model Audit** GitHub Actions workflow now runs ingestion, evaluation and unpublished candidate generation against public OpenFootball data, then uploads a JSON report artifact. It does not deploy or publish forecasts.
 
+## Real-data audit results (2026-12-12)
+
+The Historical Model Audit completed successfully on workflow run [48986503770](https://github.com/Tbcrown1/football-prediction/actions/runs/48986503770). Its `historical-model-audit` artifact was uploaded successfully.
+
+- Ingestion: **23 sources succeeded, 0 failed**; 8,148 fixture records were read and stored.
+- Data-quality report: 8,148 valid fixture groups; 6,504 completed results; 1,070 future unplayed fixtures; no duplicate groups, conflicting results, possible reschedules or invalid score/identity records were reported.
+- Freshness: all 23 configured source snapshots passed the freshness gate; no fixture was marked stale, unknown-source or absent from its latest successful source snapshot.
+- Evaluation: rolling window covered 4,363 scored matches across 479 target dates; the later walk-forward holdout covered 1,209 matches across 132 target dates (2026-01-09 through 2026-09-20). The target-date windows were disjoint and same-day results were excluded.
+- Poisson was the selected eligible candidate. Its 1X2 Brier score improved **7.56%** over its matched baseline in rolling evaluation and **6.39%** in holdout; log loss was also better than baseline in both windows. Holdout outcome accuracy was 55.67%.
+- Dixon–Coles and Elo also passed the configured 1X2 promotion gates; logistic ML did not. Poisson had the best holdout Brier score among the eligible candidates.
+- Poisson's top exact-score forecast matched the result in 170 of 1,209 holdout matches (**14.06%**). This is a historical diagnostic, not a guarantee or a standalone production acceptance threshold. Holdout expected-goals MAE was 0.943 home goals and 0.824 away goals.
+- The run generated and archived 10 unpublished candidate forecasts. **Zero had settled** against a trusted final result at audit time, so the live archive still provides no real-world forecast-performance sample.
+- The report explicitly records `publishing_enabled: false`. Candidate eligibility is an internal evaluation result only; it did not deploy a model or enable public forecasts.
+
+The run used an ephemeral SQLite database and public OpenFootball files. It does not verify Firestore, cloud deployment, complete league coverage, or a commercial-grade live results feed. The holdout ends on 2026-09-20, so current-season coverage and the recency of completed results remain important limitations.
+
 ## Findings and remaining blockers
 
 ### High priority
@@ -81,7 +97,7 @@ Do not enable public forecast publishing until all of the following are evidence
 1. Clone `autonomous-ai-pipeline` in VS Code and repeat the API tests and frontend production build locally.
 2. Configure a staging Google Cloud project, Firestore and frontend host; keep production publishing disabled.
 3. Run live Firestore integration tests and verify backups, monitoring, rate limits and rollback.
-4. Run the manually triggered Historical Model Audit workflow and inspect its report. Verify real source coverage, disjoint rolling/holdout windows, per-model sample breadth, matched Brier/log-loss gates and competition coverage. Do not infer model accuracy from CI tests.
+4. **Completed 2026-12-12:** the Historical Model Audit ran against public data and its report was inspected. Poisson passed the configured 1X2 gates, but the 10 archived candidate forecasts have not yet settled; continue collecting immutable forecast snapshots and measure them against trusted final results before any public release decision.
 5. Review and merge the draft pull request only after the release gates are met.
 6. Deploy to staging first. Make a separate release decision before any production launch or forecast publishing.
 
