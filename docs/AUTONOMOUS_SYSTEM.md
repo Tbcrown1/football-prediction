@@ -47,7 +47,7 @@ The rolling-origin evaluator reports Brier score and log loss for each candidate
 ## Model promotion governance
 
 A candidate cannot be promoted solely because it produces predictions. The governance gate requires:
-- A chronological backtest explicitly confirming same-day exclusion.
+- A chronological backtest explicitly confirming same-day exclusion, with a target-date window disjoint from the later holdout.
 - At least 300 evaluated matches by default (configurable).
 - A Brier score improvement of at least 1% over the historical-frequency baseline.
 - A valid log-loss score.
