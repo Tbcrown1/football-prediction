@@ -14,6 +14,7 @@ def evaluate_promotion_eligibility(
     *,
     holdout_report: dict[str, Any] | None = None,
     minimum_matches: int = 300,
+    minimum_unique_dates: int = 30,
     minimum_brier_improvement: float = 0.01,
 ) -> dict[str, Any]:
     if not backtest_report.get("chronological"):
@@ -66,6 +67,22 @@ def evaluate_promotion_eligibility(
             "candidates": {},
         }
 
+    rolling_unique_dates = int(window.get("rolling_unique_dates") or 0)
+    holdout_unique_dates = int(holdout_report.get("holdout_unique_dates") or 0)
+    if (
+        rolling_unique_dates < minimum_unique_dates
+        or holdout_unique_dates < minimum_unique_dates
+    ):
+        return {
+            "eligible": False,
+            "promoted_model": None,
+            "reason": (
+                f"At least {minimum_unique_dates} distinct target dates are required "
+                "in both rolling and holdout windows."
+            ),
+            "candidates": {},
+        }
+
     rolling_baseline = backtest_report.get("baseline_brier_score")
     if rolling_baseline is None or not 0 < rolling_baseline <= 2:
         return {"eligible": False, "promoted_model": None,
@@ -81,9 +98,11 @@ def evaluate_promotion_eligibility(
         holdout_count = int(holdout.get("evaluated_matches") or 0)
         rolling_brier = metrics.get("brier_score")
         rolling_log_loss = metrics.get("log_loss")
+        rolling_baseline_log_loss = metrics.get("baseline_log_loss")
         rolling_candidate_baseline = metrics.get("baseline_brier_score", rolling_baseline)
         holdout_brier = holdout.get("brier_score")
         holdout_log_loss = holdout.get("log_loss")
+        holdout_baseline_log_loss = holdout.get("baseline_log_loss")
         holdout_baseline = holdout.get("baseline_brier_score")
         rolling_improvement = (
             (rolling_candidate_baseline - rolling_brier) / rolling_candidate_baseline
@@ -99,7 +118,11 @@ def evaluate_promotion_eligibility(
             rolling_count >= minimum_matches
             and holdout_count >= minimum_matches
             and rolling_brier is not None and rolling_log_loss is not None
+            and rolling_baseline_log_loss is not None
             and holdout_brier is not None and holdout_log_loss is not None
+            and holdout_baseline_log_loss is not None
+            and rolling_log_loss <= rolling_baseline_log_loss
+            and holdout_log_loss <= holdout_baseline_log_loss
             and rolling_improvement is not None
             and holdout_improvement is not None
             and rolling_improvement >= minimum_brier_improvement
@@ -110,6 +133,10 @@ def evaluate_promotion_eligibility(
             "holdout_matches": holdout_count,
             "rolling_brier_improvement": rolling_improvement,
             "holdout_brier_improvement": holdout_improvement,
+            "rolling_log_loss": rolling_log_loss,
+            "rolling_baseline_log_loss": rolling_baseline_log_loss,
+            "holdout_log_loss": holdout_log_loss,
+            "holdout_baseline_log_loss": holdout_baseline_log_loss,
             "eligible": passed,
         }
         if passed:
@@ -119,8 +146,9 @@ def evaluate_promotion_eligibility(
         return {
             "eligible": False, "promoted_model": None,
             "reason": (
-                "No candidate passed both rolling and independent holdout sample, "
-                "log-loss, and baseline-improvement gates. Keep publishing disabled."
+                "No candidate passed both disjoint rolling and holdout sample, "
+                "log-loss non-degradation, and baseline-improvement gates. "
+                "Keep publishing disabled."
             ),
             "candidates": candidates,
         }
