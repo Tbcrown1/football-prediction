@@ -1,5 +1,6 @@
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from app.forecasting import (
     completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest, chronological_holdout_backtest,
@@ -140,6 +141,41 @@ class ForecastingTests(unittest.TestCase):
             probabilities["home_win"] + probabilities["draw"] + probabilities["away_win"],
             1.0, places=6
         )
+
+    def test_holdout_trains_ml_once_per_competition_and_date(self):
+        prior = make_match("prior", "2025-08-01", "A FC", "B FC", 1, 0)
+        target_one = make_match("target-1", "2025-08-02", "A FC", "C FC", 1, 0)
+        target_two = make_match("target-2", "2025-08-02", "B FC", "D FC", 0, 0)
+        model = {
+            "home_win": 0.5,
+            "draw": 0.3,
+            "away_win": 0.2,
+            "most_likely_score": "1-0",
+            "score_probabilities": [
+                {"home_goals": 1, "away_goals": 0, "probability": 0.5},
+            ],
+        }
+        forecast = {
+            "poisson": model,
+            "dixon_coles": model,
+            "elo": model,
+            "expected_home_goals": 1.2,
+            "expected_away_goals": 0.8,
+        }
+
+        with (
+            patch("app.forecasting.forecast_fixture", return_value=forecast),
+            patch("app.forecasting.fit_ml_model", return_value={"weights": []}) as fit,
+            patch("app.forecasting.ml_probabilities", return_value=model),
+        ):
+            report = chronological_holdout_backtest(
+                [prior, target_one, target_two],
+                train_fraction=0.5,
+            )
+
+        self.assertEqual(report["holdout_target_match_count"], 2)
+        self.assertEqual(fit.call_count, 1)
+        self.assertEqual(fit.call_args.args[0], [prior])
 
     def test_holdout_is_later_date_segment_and_reports_calibration(self):
         from app.forecasting import chronological_holdout_backtest
