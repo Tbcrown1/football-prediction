@@ -12,6 +12,7 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "evaluation_window": {
             "rolling_start_date": "2024-08-01",
             "rolling_end_date": "2025-07-31",
+            "rolling_unique_dates": 120,
             "holdout_start_date": "2025-08-01",
         },
         "models": {
@@ -20,6 +21,7 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
                 "brier_score": rolling_brier,
                 "baseline_brier_score": rolling_baseline,
                 "log_loss": 0.95,
+                "baseline_log_loss": 1.0,
             }
         },
     }
@@ -29,12 +31,14 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "holdout_matches": holdout_count,
         "holdout_start_date": "2025-08-01",
         "holdout_end_date": "2026-05-31",
+        "holdout_unique_dates": 60,
         "models": {
             "candidate": {
                 "evaluated_matches": holdout_count,
                 "brier_score": holdout_brier,
                 "baseline_brier_score": holdout_baseline,
                 "log_loss": 0.94,
+                "baseline_log_loss": 1.0,
             }
         },
     }
@@ -52,6 +56,30 @@ class ModelGovernanceTests(unittest.TestCase):
         rolling, holdout = reports(rolling_count=20)
         result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertFalse(result["eligible"])
+
+    def test_insufficient_unique_dates_never_promotes(self):
+        rolling, holdout = reports()
+        rolling["evaluation_window"]["rolling_unique_dates"] = 12
+
+        result = evaluate_promotion_eligibility(
+            rolling,
+            holdout_report=holdout,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertIn("distinct target dates", result["reason"])
+
+    def test_candidate_log_loss_must_not_exceed_matched_baseline(self):
+        rolling, holdout = reports()
+        holdout["models"]["candidate"]["log_loss"] = 1.01
+
+        result = evaluate_promotion_eligibility(
+            rolling,
+            holdout_report=holdout,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["candidates"]["candidate"]["eligible"])
 
     def test_insufficient_holdout_history_never_promotes(self):
         rolling, holdout = reports(holdout_count=25)
