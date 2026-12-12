@@ -39,12 +39,14 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - Promotion now requires at least 300 evaluated matches and 30 distinct target dates in each window, at least 1% Brier improvement over the matched baseline in both windows, and log loss no worse than baseline in either window.
 - Backtest and holdout reports include exact-score log loss, mean probability assigned to the actual score, and expected-goals MAE alongside 1X2 metrics.
 - Elo replays all matches on a calendar date against the same opening ratings, avoiding arbitrary same-day update ordering.
+- Holdout ML training is cached per competition/month; each fixture still receives features built only from results strictly before its target date.
+- A manually triggered **Historical Model Audit** GitHub Actions workflow now runs ingestion, evaluation and unpublished candidate generation against public OpenFootball data, then uploads a JSON report artifact. It does not deploy or publish forecasts.
 
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `c6b3a492892cd703d6800be00844a34390b614e1`: all 64 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
+1. **Latest code CI passed.** GitHub Actions verified code commit `0600c809e9a11ecf2eb2940c8c4c40ec088d9093`: all 66 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
 2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
@@ -79,7 +81,7 @@ Do not enable public forecast publishing until all of the following are evidence
 1. Clone `autonomous-ai-pipeline` in VS Code and repeat the API tests and frontend production build locally.
 2. Configure a staging Google Cloud project, Firestore and frontend host; keep production publishing disabled.
 3. Run live Firestore integration tests and verify backups, monitoring, rate limits and rollback.
-4. Collect real settled forecasts and verify rolling/holdout model gates and competition coverage.
+4. Run the manually triggered Historical Model Audit workflow and inspect its report. Verify real source coverage, disjoint rolling/holdout windows, per-model sample breadth, matched Brier/log-loss gates and competition coverage. Do not infer model accuracy from CI tests.
 5. Review and merge the draft pull request only after the release gates are met.
 6. Deploy to staging first. Make a separate release decision before any production launch or forecast publishing.
 
