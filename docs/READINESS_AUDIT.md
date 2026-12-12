@@ -28,12 +28,16 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - Archived forecast evaluation now uses the same trusted completed-result reconciliation on SQLite and Firestore. Conflicting results and possible rescheduled fixtures cannot be scored as settled outcomes.
 - The daily job materializes the latest forecast-performance report in the selected storage backend. The public read-only endpoint serves that snapshot rather than rescanning the full archive on every request.
 - Firestore performance evaluation has a unit-tested fake-client path; this does not replace a live Firestore emulator/project integration test.
+- The API container now runs as a non-root UID and retains a writable local data directory for SQLite development.
+- Production API mode disables interactive docs/OpenAPI routes, restricts CORS to configured origins and GET requests, and adds baseline security response headers.
+- Netlify and Firebase Hosting configurations now emit baseline browser security headers. Production Vite builds require an explicit `VITE_API_BASE_URL`; CI and hosting use `npm ci` with the committed lockfile.
+- The deployment guide now requires Cloud Run ingress through an external load balancer with Cloud Armor rate controls, plus instance and resource limits. Those cloud controls have not yet been provisioned.
 
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `24710b4e20bed0f917a16d5f483fd00a57b423f3`: all 55 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
+1. **Latest code CI passed.** GitHub Actions verified code commit `ef1d544de1aade1706f0cd3d0828434ff666d457`: all 56 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
 2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
