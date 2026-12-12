@@ -5,7 +5,7 @@ completed matches strictly before the target fixture date.
 """
 from __future__ import annotations
 
-from math import log
+from math import isfinite, log, sqrt
 from typing import Any, Iterable
 
 from app.models.poisson import (
@@ -150,6 +150,23 @@ def forecast_fixture(
     }
 
 
+def _actual_score_probability(
+    model: dict[str, Any],
+    actual_home: int,
+    actual_away: int,
+) -> float:
+    """Return the archived matrix probability for the observed exact score."""
+    for row in model.get("score_probabilities", []):
+        if (
+            row.get("home_goals") == actual_home
+            and row.get("away_goals") == actual_away
+        ):
+            probability = row.get("probability")
+            if isinstance(probability, (int, float)) and isfinite(probability):
+                return max(0.0, min(1.0, float(probability)))
+    return 0.0
+
+
 def _outcome_index(home_goals: int, away_goals: int) -> int:
     return 0 if home_goals > away_goals else 1 if home_goals == away_goals else 2
 
@@ -178,12 +195,16 @@ def chronological_backtest(
             "log_loss": [],
             "baseline_brier": [],
             "baseline_log_loss": [],
+            "score_log_loss": [],
+            "actual_score_probability": [],
             "exact_hits": 0,
             "score_rows": 0,
         }
         for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
     }
     baseline_brier: list[float] = []
+    expected_home_errors: list[float] = []
+    expected_away_errors: list[float] = []
     ml_model_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
 
     for target in completed:
@@ -199,6 +220,16 @@ def chronological_backtest(
         actual_home = int(_value(target, "home_goals"))
         actual_away = int(_value(target, "away_goals"))
         actual = _outcome_index(actual_home, actual_away)
+        expected_home = forecast.get("expected_home_goals")
+        expected_away = forecast.get("expected_away_goals")
+        if (
+            isinstance(expected_home, (int, float))
+            and isfinite(expected_home)
+            and isinstance(expected_away, (int, float))
+            and isfinite(expected_away)
+        ):
+            expected_home_errors.append(abs(float(expected_home) - actual_home))
+            expected_away_errors.append(abs(float(expected_away) - actual_away))
 
         prior_outcomes = [
             _outcome_index(int(_value(m, "home_goals")), int(_value(m, "away_goals")))
@@ -220,6 +251,13 @@ def chronological_backtest(
             metrics["baseline_log_loss"].append(baseline_log_loss)
             metrics["exact_hits"] += (
                 model["most_likely_score"] == f"{actual_home}-{actual_away}"
+            )
+            actual_score_probability = _actual_score_probability(
+                model, actual_home, actual_away
+            )
+            metrics["actual_score_probability"].append(actual_score_probability)
+            metrics["score_log_loss"].append(
+                -log(max(actual_score_probability, 1e-15))
             )
             metrics["score_rows"] += 1
 
@@ -275,7 +313,26 @@ def chronological_backtest(
                 metrics["exact_hits"] / metrics["score_rows"]
                 if name in ("poisson", "dixon_coles") and metrics["score_rows"] else None
             ),
+            "score_log_loss": (
+                sum(metrics["score_log_loss"]) / len(metrics["score_log_loss"])
+                if metrics["score_log_loss"] else None
+            ),
+            "mean_actual_score_probability": (
+                sum(metrics["actual_score_probability"]) / len(metrics["actual_score_probability"])
+                if metrics["actual_score_probability"] else None
+            ),
         }
+    report["expected_goals"] = {
+        "evaluated_matches": len(expected_home_errors),
+        "home_mae": (
+            sum(expected_home_errors) / len(expected_home_errors)
+            if expected_home_errors else None
+        ),
+        "away_mae": (
+            sum(expected_away_errors) / len(expected_away_errors)
+            if expected_away_errors else None
+        ),
+    }
     report["model_version"] = "candidate-comparison-0.3"
     return report
 
@@ -322,12 +379,21 @@ def chronological_holdout_backtest(
     outcomes = ("home_win", "draw", "away_win")
     model_names = ("poisson", "dixon_coles", "elo", "ml_logistic")
     scored: dict[str, dict[str, Any]] = {
-        name: {"brier": [], "log_loss": [], "exact_hits": 0,
-               "outcome_hits": 0, "calibration": {key: [] for key in outcomes}}
+        name: {
+            "brier": [],
+            "log_loss": [],
+            "score_log_loss": [],
+            "actual_score_probability": [],
+            "exact_hits": 0,
+            "outcome_hits": 0,
+            "calibration": {key: [] for key in outcomes},
+        }
         for name in model_names
     }
     baseline_scores: dict[str, list[float]] = {name: [] for name in model_names}
     baseline_log_losses: dict[str, list[float]] = {name: [] for name in model_names}
+    expected_home_errors: list[float] = []
+    expected_away_errors: list[float] = []
     evaluated = 0
 
     for target in completed:
@@ -343,6 +409,16 @@ def chronological_holdout_backtest(
         holdout_ml = ml_probabilities(target, history, holdout_ml_model)
         actual_home, actual_away = int(_value(target, "home_goals")), int(_value(target, "away_goals"))
         actual_idx = _outcome_index(actual_home, actual_away)
+        expected_home = forecast.get("expected_home_goals")
+        expected_away = forecast.get("expected_away_goals")
+        if (
+            isinstance(expected_home, (int, float))
+            and isfinite(expected_home)
+            and isinstance(expected_away, (int, float))
+            and isfinite(expected_away)
+        ):
+            expected_home_errors.append(abs(float(expected_home) - actual_home))
+            expected_away_errors.append(abs(float(expected_away) - actual_away))
         actual_key = outcomes[actual_idx]
         prior_idx = [
             _outcome_index(int(_value(row, "home_goals")), int(_value(row, "away_goals")))
@@ -369,6 +445,13 @@ def chronological_holdout_backtest(
             baseline_log_losses[name].append(baseline_log_loss)
             if name in ("poisson", "dixon_coles"):
                 metrics["exact_hits"] += model["most_likely_score"] == f"{actual_home}-{actual_away}"
+                actual_score_probability = _actual_score_probability(
+                    model, actual_home, actual_away
+                )
+                metrics["actual_score_probability"].append(actual_score_probability)
+                metrics["score_log_loss"].append(
+                    -log(max(actual_score_probability, 1e-15))
+                )
             for index, key in enumerate(outcomes):
                 metrics["calibration"][key].append((probs[index], 1.0 if index == actual_idx else 0.0))
 
@@ -411,6 +494,14 @@ def chronological_holdout_backtest(
             ),
             "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
             "exact_score_hit_rate": metrics["exact_hits"] / count if count and name in ("poisson", "dixon_coles") else None,
+            "score_log_loss": (
+                sum(metrics["score_log_loss"]) / len(metrics["score_log_loss"])
+                if metrics["score_log_loss"] else None
+            ),
+            "mean_actual_score_probability": (
+                sum(metrics["actual_score_probability"]) / len(metrics["actual_score_probability"])
+                if metrics["actual_score_probability"] else None
+            ),
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
             "calibration": calibration,
             "mean_expected_calibration_error": sum(ece_values) / len(ece_values) if ece_values else None,
@@ -429,6 +520,17 @@ def chronological_holdout_backtest(
         "train_fraction_by_unique_date": train_fraction,
         "calibration_bins": calibration_bins,
         "models": report_models,
+        "expected_goals": {
+            "evaluated_matches": len(expected_home_errors),
+            "home_mae": (
+                sum(expected_home_errors) / len(expected_home_errors)
+                if expected_home_errors else None
+            ),
+            "away_mae": (
+                sum(expected_away_errors) / len(expected_away_errors)
+                if expected_away_errors else None
+            ),
+        },
         "note": (
             "Each holdout forecast uses only completed results strictly before its target date. "
             "Earlier holdout dates may enter later target histories to simulate daily retraining; "
