@@ -69,6 +69,7 @@ def initialize(connection) -> None:
             away_goals INTEGER,
             source TEXT NOT NULL,
             source_url TEXT NOT NULL,
+            source_checksum TEXT NOT NULL DEFAULT '',
             observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CHECK (home_goals IS NULL OR home_goals >= 0),
             CHECK (away_goals IS NULL OR away_goals >= 0)
@@ -132,6 +133,17 @@ def initialize(connection) -> None:
         WHERE last_attempt_at IS NULL
         """
     )
+
+    observation_columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(match_observations)"
+        ).fetchall()
+    }
+    if "source_checksum" not in observation_columns:
+        connection.execute(
+            "ALTER TABLE match_observations ADD COLUMN source_checksum TEXT NOT NULL DEFAULT ''"
+        )
 
     connection.commit()
 
@@ -247,14 +259,19 @@ def _match_observation_id(match: dict[str, Any]) -> str:
         for key in (
             "match_id", "competition", "season", "match_date", "kickoff_time",
             "home_team", "away_team", "home_goals", "away_goals", "source",
-            "source_url",
+            "source_url", "source_checksum",
         )
     }
     canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
+def upsert_matches(
+    connection,
+    matches: list[dict[str, Any]],
+    *,
+    source_checksum: str | None = None,
+) -> int:
     """Persist every distinct source observation before updating the convenience view."""
     if not matches:
         return 0
@@ -268,7 +285,8 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
             batch = connection.batch()
             for match in chunk:
                 observation = dict(match)
-                observation_id = _match_observation_id(match)
+                observation["source_checksum"] = source_checksum or ""
+                observation_id = _match_observation_id(observation)
                 observation["observation_id"] = observation_id
                 observation["observed_at"] = firestore.SERVER_TIMESTAMP
                 document = connection.collection(
@@ -311,8 +329,12 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
     observations = []
     for match in matches:
         observations.append({
-            "observation_id": _match_observation_id(match),
             **match,
+            "source_checksum": source_checksum or "",
+            "observation_id": _match_observation_id({
+                **match,
+                "source_checksum": source_checksum or "",
+            }),
             "observed_at": observed_at,
         })
 
@@ -321,12 +343,12 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         INSERT OR IGNORE INTO match_observations (
             observation_id, match_id, competition, season, match_date,
             kickoff_time, home_team, away_team, home_goals, away_goals,
-            source, source_url, observed_at
+            source, source_url, source_checksum, observed_at
         )
         VALUES (
             :observation_id, :match_id, :competition, :season, :match_date,
             :kickoff_time, :home_team, :away_team, :home_goals, :away_goals,
-            :source, :source_url, :observed_at
+            :source, :source_url, :source_checksum, :observed_at
         )
         """,
         observations,
@@ -482,7 +504,7 @@ def load_matches(connection) -> list[dict[str, Any]]:
     fields = (
         "match_id", "competition", "season", "match_date", "kickoff_time",
         "home_team", "away_team", "home_goals", "away_goals", "source",
-        "source_url",
+        "source_url", "source_checksum",
     )
     if not isinstance(connection, sqlite3.Connection):
         observation_rows = [
@@ -511,7 +533,7 @@ def load_matches(connection) -> list[dict[str, Any]]:
             """
             SELECT match_id, competition, season, match_date, kickoff_time,
                    home_team, away_team, home_goals, away_goals, source,
-                   source_url, observed_at
+                   source_url, source_checksum, observed_at
             FROM match_observations
             """
         ).fetchall()
