@@ -1,5 +1,7 @@
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.storage import (
@@ -61,6 +63,23 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(loaded[0]["source_url"], row["source_url"])
             connection.close()
 
+
+    def test_firestore_database_id_can_target_a_restore_database(self):
+        with patch.dict(
+            os.environ,
+            {
+                "FOOTBALL_STORAGE_BACKEND": "firestore",
+                "GOOGLE_CLOUD_PROJECT": "football-test-project",
+                "FIRESTORE_DATABASE_ID": "restore-verification",
+            },
+        ):
+            with patch("google.cloud.firestore.Client") as firestore_client:
+                connection = connect()
+                firestore_client.assert_called_once_with(
+                    project="football-test-project",
+                    database="restore-verification",
+                )
+                self.assertIs(connection, firestore_client.return_value)
 
     def test_latest_forecast_performance_snapshot_round_trips(self):
         with tempfile.TemporaryDirectory() as tmp:
