@@ -56,6 +56,7 @@ def run() -> dict:
         report["evaluation_window"] = {
             "rolling_start_date": rolling_dates[0] if rolling_dates else None,
             "rolling_end_date": rolling_dates[-1] if rolling_dates else None,
+            "rolling_unique_dates": len(rolling_dates),
             "holdout_start_date": holdout_start,
             "rolling_completed_match_count": len(rolling_history),
         }
