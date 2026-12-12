@@ -307,11 +307,13 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
             batch.commit()
         return written
 
+    observed_at = datetime.now(timezone.utc).isoformat()
     observations = []
     for match in matches:
         observations.append({
             "observation_id": _match_observation_id(match),
             **match,
+            "observed_at": observed_at,
         })
 
     connection.executemany(
@@ -319,12 +321,12 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
         INSERT OR IGNORE INTO match_observations (
             observation_id, match_id, competition, season, match_date,
             kickoff_time, home_team, away_team, home_goals, away_goals,
-            source, source_url
+            source, source_url, observed_at
         )
         VALUES (
             :observation_id, :match_id, :competition, :season, :match_date,
             :kickoff_time, :home_team, :away_team, :home_goals, :away_goals,
-            :source, :source_url
+            :source, :source_url, :observed_at
         )
         """,
         observations,
