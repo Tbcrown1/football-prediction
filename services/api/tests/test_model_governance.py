@@ -18,6 +18,7 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "models": {
             "candidate": {
                 "evaluated_matches": rolling_count,
+                "evaluated_unique_dates": 90,
                 "brier_score": rolling_brier,
                 "baseline_brier_score": rolling_baseline,
                 "log_loss": 0.95,
@@ -35,6 +36,7 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "models": {
             "candidate": {
                 "evaluated_matches": holdout_count,
+                "evaluated_unique_dates": 45,
                 "brier_score": holdout_brier,
                 "baseline_brier_score": holdout_baseline,
                 "log_loss": 0.94,
@@ -68,6 +70,22 @@ class ModelGovernanceTests(unittest.TestCase):
 
         self.assertFalse(result["eligible"])
         self.assertIn("distinct target dates", result["reason"])
+
+    def test_candidate_needs_broad_dates_in_its_own_predictions(self):
+        rolling, holdout = reports()
+        holdout["models"]["candidate"]["evaluated_unique_dates"] = 12
+
+        result = evaluate_promotion_eligibility(
+            rolling,
+            holdout_report=holdout,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["candidates"]["candidate"]["eligible"])
+        self.assertEqual(
+            result["candidates"]["candidate"]["holdout_unique_dates"],
+            12,
+        )
 
     def test_candidate_log_loss_must_not_exceed_matched_baseline(self):
         rolling, holdout = reports()
