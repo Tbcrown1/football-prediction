@@ -75,11 +75,15 @@ class StorageTests(unittest.TestCase):
             upsert_matches(connection, [corrected])
 
             observations = load_matches(connection)
-            self.assertEqual(len(observations), 2)
+            self.assertEqual(len(observations), 1)
             self.assertEqual(
-                {(row["home_goals"], row["away_goals"]) for row in observations},
-                {(1, 0), (2, 0)},
+                (observations[0]["home_goals"], observations[0]["away_goals"]),
+                (2, 0),
             )
+            preserved_versions = connection.execute(
+                "SELECT COUNT(*) FROM match_observations WHERE match_id='same-fixture'"
+            ).fetchone()[0]
+            self.assertEqual(preserved_versions, 2)
             self.assertEqual(count_matches(connection), 1)
             connection.close()
 
