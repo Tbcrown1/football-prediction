@@ -47,6 +47,24 @@ def save_forecast_snapshots(connection, records: list[dict[str, Any]]) -> int:
     """Insert snapshots once. Re-running a daily job never overwrites a forecast."""
     if not records:
         return 0
+
+    # Apply identical validation before either backend writes a snapshot.
+    for record in records:
+        expected_id = forecast_id(
+            record["match_id"],
+            record["model_version"],
+            record["forecast_date"],
+        )
+        if record.get("forecast_id") != expected_id:
+            raise ValueError("forecast_id does not match its fixture/model/date identity.")
+        if not isinstance(record.get("forecast"), dict):
+            raise ValueError("A forecast snapshot must contain a forecast object.")
+        json.dumps(
+            record["forecast"],
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
     if not isinstance(connection, sqlite3.Connection):
         from google.api_core.exceptions import AlreadyExists
         collection = connection.collection("forecast_archive")
