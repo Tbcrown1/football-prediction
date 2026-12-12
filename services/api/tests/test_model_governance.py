@@ -12,6 +12,7 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "evaluation_window": {
             "rolling_start_date": "2024-08-01",
             "rolling_end_date": "2025-07-31",
+            "holdout_start_date": "2025-08-01",
         },
         "models": {
             "candidate": {
