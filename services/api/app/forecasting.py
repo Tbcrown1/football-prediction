@@ -401,8 +401,13 @@ def chronological_holdout_backtest(
         "holdout_end_date": holdout_end,
         "holdout_target_match_count": len(holdout_targets),
         "holdout_matches": evaluated,
+        "evaluation_method": "walk_forward_chronological_holdout",
         "train_fraction_by_unique_date": train_fraction,
         "calibration_bins": calibration_bins,
         "models": report_models,
-        "note": "Holdout forecasts use only completed results strictly before each target date.",
+        "note": (
+            "Each holdout forecast uses only completed results strictly before its target date. "
+            "Earlier holdout dates may enter later target histories to simulate daily retraining; "
+            "the rolling-backtest target dates are a separate, earlier window."
+        ),
     }
