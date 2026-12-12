@@ -33,7 +33,7 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `80c93ca4b7163ef77c3875e2b081bf502117c6c8`: all 53 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
+1. **Latest code CI passed.** GitHub Actions verified code commit `24710b4e20bed0f917a16d5f483fd00a57b423f3`: all 55 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
 2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
