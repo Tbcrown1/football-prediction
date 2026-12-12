@@ -49,7 +49,7 @@ gcloud run deploy football-prediction-api \
   --region "$REGION" --service-account "football-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
   --ingress internal-and-cloud-load-balancing \
   --max-instances 5 --concurrency 40 --memory 512Mi --cpu 1 --timeout 30s \
-  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,FIRESTORE_DATABASE_ID=$FIRESTORE_DATABASE_ID,FIRESTORE_DATABASE_ID=$FIRESTORE_DATABASE_ID,CORS_ORIGINS=https://your-frontend-domain.example" \
+  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,FIRESTORE_DATABASE_ID=$FIRESTORE_DATABASE_ID,CORS_ORIGINS=https://your-frontend-domain.example" \
   --allow-unauthenticated
 ```
 
@@ -78,7 +78,7 @@ gcloud run jobs create football-prediction-daily \
   --region "$REGION" \
   --service-account "football-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
   --command "python" --args "-m,app.jobs.run_daily" \
-  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID" \
+  --set-env-vars "APP_ENV=production,FOOTBALL_STORAGE_BACKEND=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,FIRESTORE_DATABASE_ID=$FIRESTORE_DATABASE_ID" \
   --task-timeout "60m" --max-retries 2
 ```
 
