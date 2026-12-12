@@ -64,6 +64,18 @@ class ModelGovernanceTests(unittest.TestCase):
         result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertFalse(result["eligible"])
 
+    def test_mismatched_holdout_boundaries_never_promote(self):
+        rolling, holdout = reports()
+        rolling["evaluation_window"]["holdout_start_date"] = "2025-08-02"
+
+        result = evaluate_promotion_eligibility(
+            rolling,
+            holdout_report=holdout,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertIn("same holdout boundary", result["reason"])
+
     def test_overlapping_rolling_and_holdout_windows_never_promote(self):
         rolling, holdout = reports()
         rolling["evaluation_window"]["rolling_end_date"] = "2025-08-01"
