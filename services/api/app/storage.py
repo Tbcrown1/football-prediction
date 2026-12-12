@@ -449,23 +449,52 @@ def source_health(
     return [make_health_record(dict(row)) for row in rows]
 
 
+def _source_fixture_key(row: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    return tuple(
+        str(row.get(field) or "").strip().casefold()
+        for field in (
+            "source_url", "competition", "season", "home_team", "away_team",
+        )
+    )
+
+
+def _latest_source_observations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the latest version per source/fixture while retaining same-fetch conflicts."""
+    grouped: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        grouped.setdefault(_source_fixture_key(row), []).append(row)
+
+    latest = []
+    for group in grouped.values():
+        def timestamp(row: dict[str, Any]) -> str:
+            value = row.get("observed_at")
+            return value.isoformat() if hasattr(value, "isoformat") else str(value or "")
+
+        newest = max(timestamp(row) for row in group)
+        latest.extend(row for row in group if timestamp(row) == newest)
+    return latest
+
+
 def load_matches(connection) -> list[dict[str, Any]]:
-    """Load immutable source observations, with legacy fallback during migration."""
+    """Load latest source observations; retain cross-source disagreement for quarantine."""
     fields = (
         "match_id", "competition", "season", "match_date", "kickoff_time",
         "home_team", "away_team", "home_goals", "away_goals", "source",
         "source_url",
     )
     if not isinstance(connection, sqlite3.Connection):
-        observations = [
+        observation_rows = [
             document.to_dict()
             for document in connection.collection("match_observations").stream()
         ]
-        observed_match_ids = {row.get("match_id") for row in observations}
+        observations = _latest_source_observations(observation_rows)
+        observed_fixture_keys = {
+            _source_fixture_key(row) for row in observations
+        }
         legacy = [
             document.to_dict()
             for document in connection.collection("matches").stream()
-            if document.id not in observed_match_ids
+            if _source_fixture_key(document.to_dict()) not in observed_fixture_keys
         ]
         rows = observations + legacy
         rows.sort(key=lambda row: (
@@ -474,27 +503,41 @@ def load_matches(connection) -> list[dict[str, Any]]:
         ))
         return [{key: row.get(key) for key in fields} for row in rows]
 
-    observations = connection.execute(
-        """
-        SELECT match_id, competition, season, match_date, kickoff_time,
-               home_team, away_team, home_goals, away_goals, source, source_url
-        FROM match_observations
-        ORDER BY match_date, competition, home_team, away_team, observed_at
-        """
-    ).fetchall()
-    legacy = connection.execute(
-        """
-        SELECT match_id, competition, season, match_date, kickoff_time,
-               home_team, away_team, home_goals, away_goals, source, source_url
-        FROM matches AS m
-        WHERE NOT EXISTS (
-            SELECT 1 FROM match_observations AS o
-            WHERE o.match_id = m.match_id
-        )
-        ORDER BY match_date, competition, home_team, away_team
-        """
-    ).fetchall()
-    return [dict(row) for row in [*observations, *legacy]]
+    observation_rows = [
+        dict(row)
+        for row in connection.execute(
+            """
+            SELECT match_id, competition, season, match_date, kickoff_time,
+                   home_team, away_team, home_goals, away_goals, source,
+                   source_url, observed_at
+            FROM match_observations
+            """
+        ).fetchall()
+    ]
+    observations = _latest_source_observations(observation_rows)
+    observed_fixture_keys = {
+        _source_fixture_key(row) for row in observations
+    }
+    legacy_rows = [
+        dict(row)
+        for row in connection.execute(
+            """
+            SELECT match_id, competition, season, match_date, kickoff_time,
+                   home_team, away_team, home_goals, away_goals, source, source_url
+            FROM matches
+            """
+        ).fetchall()
+    ]
+    legacy = [
+        row for row in legacy_rows
+        if _source_fixture_key(row) not in observed_fixture_keys
+    ]
+    rows = observations + legacy
+    rows.sort(key=lambda row: (
+        row.get("match_date", ""), row.get("competition", ""),
+        row.get("home_team", ""), row.get("away_team", ""),
+    ))
+    return [{key: row.get(key) for key in fields} for row in rows]
 
 
 def save_model_evaluation(
