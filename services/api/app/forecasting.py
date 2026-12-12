@@ -199,6 +199,7 @@ def chronological_backtest(
             "actual_score_probability": [],
             "exact_hits": 0,
             "score_rows": 0,
+            "target_dates": set(),
         }
         for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
     }
@@ -245,6 +246,7 @@ def chronological_backtest(
             model = forecast[name]
             probs = [model["home_win"], model["draw"], model["away_win"]]
             metrics = model_scores[name]
+            metrics["target_dates"].add(target_date)
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
@@ -265,6 +267,7 @@ def chronological_backtest(
         if elo is not None:
             probs = [elo["home_win"], elo["draw"], elo["away_win"]]
             metrics = model_scores["elo"]
+            metrics["target_dates"].add(target_date)
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
@@ -281,6 +284,7 @@ def chronological_backtest(
         if ml is not None:
             probs = [ml["home_win"], ml["draw"], ml["away_win"]]
             metrics = model_scores["ml_logistic"]
+            metrics["target_dates"].add(target_date)
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
@@ -298,6 +302,7 @@ def chronological_backtest(
         count = len(metrics["brier"])
         report["models"][name] = {
             "evaluated_matches": count,
+            "evaluated_unique_dates": len(metrics["target_dates"]),
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "baseline_brier_score": (
                 sum(metrics["baseline_brier"]) / len(metrics["baseline_brier"])
@@ -386,6 +391,7 @@ def chronological_holdout_backtest(
             "actual_score_probability": [],
             "exact_hits": 0,
             "outcome_hits": 0,
+            "target_dates": set(),
             "calibration": {key: [] for key in outcomes},
         }
         for name in model_names
@@ -445,6 +451,7 @@ def chronological_holdout_backtest(
             if any(not 0 <= p <= 1 for p in probs) or abs(sum(probs) - 1.0) > 1e-6:
                 continue
             metrics = scored[name]
+            metrics["target_dates"].add(target_date)
             metrics["brier"].append(_brier(probs, actual_idx))
             metrics["log_loss"].append(-log(max(probs[actual_idx], 1e-15)))
             metrics["outcome_hits"] += max(range(3), key=lambda i: probs[i]) == actual_idx
@@ -489,6 +496,7 @@ def chronological_holdout_backtest(
                 ece_values.append(weighted_error)
         report_models[name] = {
             "evaluated_matches": count,
+            "evaluated_unique_dates": len(metrics["target_dates"]),
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "baseline_brier_score": (
