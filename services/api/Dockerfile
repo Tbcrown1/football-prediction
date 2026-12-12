@@ -8,7 +8,9 @@ WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
-    && useradd --system --uid 10001 --create-home appuser
+    && useradd --system --uid 10001 --create-home appuser \
+    && mkdir -p /app/data \
+    && chown 10001:10001 /app/data
 
 COPY --chown=10001:10001 app ./app
 
