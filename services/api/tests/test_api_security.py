@@ -9,6 +9,28 @@ from starlette.responses import Response
 
 
 class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
+    def test_readiness_returns_503_and_closes_unavailable_storage(self):
+        from fastapi import HTTPException
+        import app.main as main
+
+        class UnavailableConnection:
+            closed = False
+
+            def collection(self, _name):
+                raise PermissionError("Firestore read denied")
+
+            def close(self):
+                self.closed = True
+
+        connection = UnavailableConnection()
+        with patch.object(main, "connect", return_value=connection):
+            with patch.object(main, "initialize"):
+                with self.assertRaises(HTTPException) as raised:
+                    main.readiness()
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertTrue(connection.closed)
+
     def test_storage_readiness_checks_sqlite_and_firestore(self):
         import app.main as main
 
