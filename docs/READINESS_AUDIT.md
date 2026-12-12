@@ -35,12 +35,16 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - A separate `/ready` endpoint now verifies lightweight storage read access and returns HTTP 503 when the configured backend is unavailable; `/health` remains a storage-independent liveness check.
 - Firestore database selection is configurable through `FIRESTORE_DATABASE_ID`, enabling isolated restore drills against a restored database. The Firestore client dependency is pinned to 2.34.2.
 - Deployment procedures now cover Cloud Armor preview-first throttling, uptime/5xx/job/source-freshness alerts, daily Firestore backups, PITR, and restore into a separate database. These are documented procedures, not provisioned cloud resources.
+- The rolling backtest target set is restricted to dates strictly before the later holdout window. The holdout is explicitly walk-forward: earlier holdout results may enter later target histories, but no holdout target date is scored in the rolling window.
+- Promotion now requires at least 300 evaluated matches and 30 distinct target dates in each window, at least 1% Brier improvement over the matched baseline in both windows, and log loss no worse than baseline in either window.
+- Backtest and holdout reports include exact-score log loss, mean probability assigned to the actual score, and expected-goals MAE alongside 1X2 metrics.
+- Elo replays all matches on a calendar date against the same opening ratings, avoiding arbitrary same-day update ordering.
 
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest code CI passed.** GitHub Actions verified code commit `964324dd573b13d54b984811a27dae8862895dd7`: all 59 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
+1. **Latest code CI passed.** GitHub Actions verified code commit `c6b3a492892cd703d6800be00844a34390b614e1`: all 64 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
 2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
