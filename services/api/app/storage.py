@@ -307,7 +307,6 @@ def upsert_matches(connection, matches: list[dict[str, Any]]) -> int:
             batch.commit()
         return written
 
-    before = connection.total_changes
     observations = []
     for match in matches:
         observations.append({
