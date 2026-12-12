@@ -9,6 +9,10 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "chronological": True,
         "same_day_results_excluded": True,
         "baseline_brier_score": rolling_baseline,
+        "evaluation_window": {
+            "rolling_start_date": "2024-08-01",
+            "rolling_end_date": "2025-07-31",
+        },
         "models": {
             "candidate": {
                 "evaluated_matches": rolling_count,
@@ -22,6 +26,8 @@ def reports(*, rolling_count=500, holdout_count=350, rolling_brier=0.55,
         "chronological": True,
         "same_day_results_excluded": True,
         "holdout_matches": holdout_count,
+        "holdout_start_date": "2025-08-01",
+        "holdout_end_date": "2026-05-31",
         "models": {
             "candidate": {
                 "evaluated_matches": holdout_count,
@@ -56,6 +62,19 @@ class ModelGovernanceTests(unittest.TestCase):
         holdout["chronological"] = False
         result = evaluate_promotion_eligibility(rolling, holdout_report=holdout)
         self.assertFalse(result["eligible"])
+
+    def test_overlapping_rolling_and_holdout_windows_never_promote(self):
+        rolling, holdout = reports()
+        rolling["evaluation_window"]["rolling_end_date"] = "2025-08-01"
+
+        result = evaluate_promotion_eligibility(
+            rolling,
+            holdout_report=holdout,
+        )
+
+        self.assertFalse(result["eligible"])
+        self.assertIsNone(result["promoted_model"])
+        self.assertIn("disjoint", result["reason"])
 
     def test_candidate_must_beat_both_baselines(self):
         rolling, holdout = reports(holdout_brier=0.60, holdout_baseline=0.60)
