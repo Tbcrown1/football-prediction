@@ -22,7 +22,12 @@ def connect(db_path: str | Path | None = None):
                 "Firestore backend selected but google-cloud-firestore "
                 "is not installed."
             ) from exc
-        return firestore.Client()
+        project_id = os.getenv("GOOGLE_CLOUD_PROJECT") or None
+        database_id = os.getenv("FIRESTORE_DATABASE_ID", "(default)")
+        return firestore.Client(
+            project=project_id,
+            database=database_id,
+        )
 
     path = Path(db_path) if db_path else DEFAULT_DB
     path.parent.mkdir(parents=True, exist_ok=True)
