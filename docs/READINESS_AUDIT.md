@@ -1,6 +1,6 @@
 # Engineering readiness audit
 
-Last reviewed: 2026-12-11
+Last reviewed: 2026-12-12
 Branch reviewed: `autonomous-ai-pipeline`
 
 ## Current decision
@@ -19,16 +19,22 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 - The archive now includes the fourth candidate family, multinomial logistic ML, when sufficient training data exists.
 - Exact-score metrics are correctly limited to score-matrix models (Poisson and Dixon–Coles); Elo and logistic ML are not falsely reported as exact-score models.
 - Tests were extended for four-family comparisons, matched samples, actual-score probability and small-sample competition suppression.
+- Ingestion now stores content-addressed match observations separately from the latest-value match table. Source corrections are retained rather than silently erasing prior observations.
+- Each observation is bound to the checksum of the exact successful source snapshot. Upcoming fixtures are withheld unless their observation checksum matches the latest successful snapshot for that source.
+- The loader selects the latest observation per source/fixture while retaining same-fetch disagreements and cross-source differences for data-quality quarantine.
+- Possible rescheduled fixtures (same competition, season and ordered teams appearing on different dates) are reported and withheld from candidate selection and model history until reconciled.
+- The Nigeria source catalogue is restricted to the verified OpenFootball seasons 2023-24, 2024-25 and 2025-26; the unavailable 2026-27 URL is no longer generated.
+- Source-health tracking preserves the last successful snapshot separately from failed fetch attempts.
 
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest combined CI passed on the audited code commit.** GitHub Actions run `48691037079` completed successfully for commit `8a87c41400a6c0cbb061c8d7b41acf47ab55d1e5`. Both the API unit-test suite and frontend production build passed. Documentation-only changes after that code commit do not change the tested application code.
+1. **CI must be checked against the exact current branch head.** Earlier successful runs do not verify later ingestion/storage changes. The current observation-history and source-snapshot changes are undergoing GitHub Actions verification; use only the result for the latest commit.
 2. **Firestore forecast-performance evaluation is not implemented.** The evaluator explicitly returns unavailable for Firestore. Do not use this endpoint as a production performance dashboard with Firestore until a tested materialized evaluation design is added.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
-5. **The public data source is not a guaranteed live fixture/results feed.** Competition coverage, freshness and completeness must be checked continuously. Missing leagues and stale fixtures must remain withheld.
+5. **The public data source is not a guaranteed live fixture/results feed.** Competition coverage, freshness and completeness must be checked continuously. Missing leagues and stale fixtures must remain withheld. Source-snapshot checksums now prevent a fixture removed from a newer successful source file from remaining eligible merely because its old record is still archived.
 
 ### Medium priority
 
