@@ -4,6 +4,8 @@ from __future__ import annotations
 from app.jobs.daily_pipeline import run as ingest
 from app.jobs.evaluate_models import run as evaluate
 from app.jobs.generate_forecasts import generate as generate_forecasts
+from app.forecast_archive import initialize_archive, settled_forecast_performance
+from app.storage import connect, initialize, save_forecast_performance
 
 
 def main() -> dict:
@@ -12,10 +14,21 @@ def main() -> dict:
         raise SystemExit("Daily job stopped: no public data source could be refreshed.")
     evaluation = evaluate()
     forecasts = generate_forecasts()
+
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_archive(connection)
+        performance = settled_forecast_performance(connection)
+        save_forecast_performance(connection, performance)
+    finally:
+        connection.close()
+
     return {
         "ingestion": ingestion,
         "evaluation": evaluation,
         "forecast_generation": forecasts,
+        "forecast_performance": performance,
         "publishing_enabled": False,
     }
 
