@@ -1,6 +1,6 @@
 """Conservative promotion gates for independently evaluated forecast models.
 
-Promotion requires both rolling-origin evidence and a separate later-date holdout.
+Promotion requires rolling-origin evidence and a separate, non-overlapping later-date walk-forward holdout.
 Forecast publishing remains disabled elsewhere until a separately reviewed release.
 """
 from __future__ import annotations
