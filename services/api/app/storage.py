@@ -301,11 +301,16 @@ def upsert_matches(
                 )
                 if snapshot.exists
             }
-            batch = connection.batch()
-            for observation, document in observations:
-                if document.id not in existing_ids:
+            new_observations = [
+                (observation, document)
+                for observation, document in observations
+                if document.id not in existing_ids
+            ]
+            if new_observations:
+                batch = connection.batch()
+                for observation, document in new_observations:
                     batch.set(document, observation)
-            batch.commit()
+                batch.commit()
 
         written = 0
         for offset in range(0, len(matches), 400):
