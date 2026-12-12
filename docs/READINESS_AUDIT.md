@@ -31,7 +31,7 @@ Forecast publishing remains hard-disabled. Candidate forecasts are stored privat
 ### High priority
 
 1. **Latest code CI passed.** GitHub Actions verified code commit `9c205627dc70f3c481c547e55415aff247870c14`: all 49 API unit tests passed and the frontend production build passed. The push workflow and both pull-request workflows completed successfully. This verifies the repository CI suite, not live Firestore integration or deployment.
-2. **Firestore forecast-performance evaluation is not implemented.** The evaluator explicitly returns unavailable for Firestore. Do not use this endpoint as a production performance dashboard with Firestore until a tested materialized evaluation design is added.
+2. **Firestore forecast-performance evaluation is implemented but not live-verified.** The evaluator now reconciles Firestore forecast documents against trusted source observations, and the scheduled daily job stores a materialized report for the public read-only endpoint. Unit tests cover the Firestore code path with a fake client; a real Firestore integration test and IAM verification are still required before production.
 3. **No live production environment exists yet.** No Cloud project, Firestore database, Artifact Registry, Cloud Run service/job, Scheduler or hosting environment has been provisioned or verified.
 4. **No model has demonstrated production-grade performance.** Real collected historical data, sufficiently large chronological rolling and holdout samples, calibration, and baseline improvement are required. Publishing remains disabled.
 5. **The public data source is not a guaranteed live fixture/results feed.** Competition coverage, freshness and completeness must be checked continuously. Missing leagues and stale fixtures must remain withheld. Source-snapshot checksums now prevent a fixture removed from a newer successful source file from remaining eligible merely because its old record is still archived.
@@ -56,7 +56,7 @@ Do not enable public forecast publishing until all of the following are evidence
 - All four model families have rolling evaluation and the independent chronological holdout where sufficient history exists; ML is omitted when training requirements are not met.
 - Rolling and independent holdout sample thresholds pass against matched historical baselines.
 - Competition-level reporting has enough matched samples and calibration is acceptable.
-- Firestore performance reporting is implemented and tested if Firestore is the selected backend.
+- Firestore performance reporting passes unit tests and must also pass live Firestore integration tests and IAM verification if Firestore is the selected backend.
 - Deployment, IAM, CORS, secrets, backups, monitoring, rate limiting and rollback are verified.
 - Public API responses expose only approved published forecasts; candidate archive data remains private.
 
@@ -64,7 +64,7 @@ Do not enable public forecast publishing until all of the following are evidence
 
 1. Clone `autonomous-ai-pipeline` in VS Code and repeat the API tests and frontend production build locally.
 2. Configure a staging Google Cloud project, Firestore and frontend host; keep production publishing disabled.
-3. Implement and integration-test Firestore performance reporting, backups, monitoring, rate limits and rollback.
+3. Run live Firestore integration tests and verify backups, monitoring, rate limits and rollback.
 4. Collect real settled forecasts and verify rolling/holdout model gates and competition coverage.
 5. Review and merge the draft pull request only after the release gates are met.
 6. Deploy to staging first. Make a separate release decision before any production launch or forecast publishing.
