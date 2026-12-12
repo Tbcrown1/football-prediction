@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from app.forecasting import (
     completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest, chronological_holdout_backtest,
 )
-from app.models.elo import outcome_probabilities, ratings_before
+from app.models.elo import expected_score, outcome_probabilities, ratings_before
 from app.models.ml_outcome import fit_model, predict_probabilities
 
 
@@ -49,6 +49,29 @@ class ForecastingTests(unittest.TestCase):
             forecast["elo"]["home_win"] + forecast["elo"]["draw"] + forecast["elo"]["away_win"],
             1.0, places=6
         )
+
+    def test_elo_same_day_fixtures_share_the_same_opening_ratings(self):
+        same_day = [
+            make_match("ab", "2025-08-01", "A FC", "B FC", 2, 0),
+            make_match("ac", "2025-08-01", "A FC", "C FC", 0, 1),
+        ]
+
+        ratings, score_pairs = ratings_before(
+            same_day,
+            "Test League",
+            "2025-08-02",
+        )
+
+        home_expected = expected_score(1500.0, 1500.0, 60.0)
+        away_expected = expected_score(1500.0, 1500.0, -60.0)
+        expected_a = 1500.0 + 20.0 * (1.0 - home_expected) + 20.0 * (0.0 - home_expected)
+        expected_b = 1500.0 + 20.0 * (0.0 - away_expected)
+        expected_c = 1500.0 + 20.0 * (1.0 - away_expected)
+
+        self.assertAlmostEqual(ratings["A FC"], expected_a)
+        self.assertAlmostEqual(ratings["B FC"], expected_b)
+        self.assertAlmostEqual(ratings["C FC"], expected_c)
+        self.assertEqual(score_pairs, [(2, 0), (0, 1)])
 
     def test_elo_ignores_same_day_and_future_results(self):
         target = make_match("target", "2025-08-08", "Home FC", "Away FC", None, None)
