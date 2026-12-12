@@ -1,7 +1,7 @@
 # Engineering readiness audit
 
 Last reviewed: 2026-12-12
-Branch reviewed: `autonomous-ai-pipeline`
+Branch reviewed: `main` (merge commit `3f0f3ea39ee0ba6d9aee43c5f5ff8df233a289b6`)
 
 ## Current decision
 
@@ -58,11 +58,22 @@ The Historical Model Audit completed successfully on workflow run [48986503770](
 
 The run used an ephemeral SQLite database and public OpenFootball files. It does not verify Firestore, cloud deployment, complete league coverage, or a commercial-grade live results feed. The holdout ends on 2026-09-20, so current-season coverage and the recency of completed results remain important limitations.
 
+## Post-merge verification (2026-12-12)
+
+PR #1 was merged into `main` as merge commit `3f0f3ea39ee0ba6d9aee43c5f5ff8df233a289b6`. The local working copy was confirmed clean on `main` and aligned with `origin/main`.
+
+GitHub Actions then ran against the actual merge commit:
+
+- [Project checks run 49000820332](https://github.com/Tbcrown1/football-prediction/actions/runs/49000820332): `unit-tests`, `frontend-build` and `firestore-emulator-tests` all completed successfully.
+- [Web build run 49000820343](https://github.com/Tbcrown1/football-prediction/actions/runs/49000820343): `build` completed successfully.
+
+These are merge-commit CI results. They verify automated tests and builds, not hosted cloud infrastructure, production IAM, external data freshness or live forecast performance. No deployment or public forecast publishing was performed.
+
 ## Findings and remaining blockers
 
 ### High priority
 
-1. **Latest repository CI passed.** GitHub Actions run [48998675054](https://github.com/Tbcrown1/football-prediction/actions/runs/48998675054) on commit `fe7f4631bf2f02bcd96b0410f0e0ec8b3f159a63` completed successfully. The backend unit-test job, frontend production build and Firestore Emulator integration/security-rules job all passed. The associated pull-request checks also passed. This verifies CI and emulator behavior, not a hosted cloud deployment.
+1. **Merge-commit CI passed.** The post-merge runs listed above completed successfully on the exact `main` merge commit. This verifies the current merged code in CI, not a hosted cloud deployment.
 2. **Firestore application paths have emulator coverage.** The real SDK integration test exercises source snapshot failure preservation, immutable source observations and revisions, model-evaluation persistence and materialized performance snapshots. Separate Rules Unit Testing checks public reads of published forecasts and denies client writes and access to operational collections. A hosted staging project, IAM review and restore drill remain outstanding.
 3. **No live staging or production environment exists.** No Cloud project, hosted Firestore database, Artifact Registry, Cloud Run service/job, Scheduler, external load balancer, Cloud Armor policy or production hosting environment has been provisioned or verified. The Dockerfile has been inspected but an actual image build has not been verified.
 4. **No model has demonstrated production-grade prospective performance.** The historical audit found three model families eligible under internal 1X2 gates, but the ten archived candidate forecasts had zero trusted settlements at audit time. A meaningful live forecast sample, ongoing calibration review and reliable current data are still required. Publishing remains disabled.
@@ -94,11 +105,11 @@ Do not enable public forecast publishing until all of the following are evidence
 
 ## Recommended finalization path
 
-1. Keep the development branch as the release candidate; do not repeat already-passing local installs or test suites without a code change or a specific failure to investigate.
+1. Keep `main` as the merged baseline. Make subsequent readiness changes on a separate short-lived branch and use pull requests; do not repeat already-passing installs or test suites without a code change or a specific failure to investigate.
 2. When the owner is ready to authorize cloud spending and account access, provision a separate staging Google Cloud project, Firestore database and staging frontend/API. Keep publishing disabled.
 3. Execute the daily pipeline in staging and verify current-source coverage, generated candidate archives, trusted result settlement, performance snapshots, IAM, backups/restore, monitoring, edge rate limits and rollback.
 4. **Completed 2026-12-12:** the Historical Model Audit ran against public data and its report was inspected. Poisson, Dixon–Coles and Elo passed the configured 1X2 eligibility gates, but the ten archived candidate forecasts had not settled at audit time. Continue collecting immutable forecasts and evaluate them against trusted final results before any public release decision.
-5. Reconcile the draft pull request's description and review the complete change set before deciding whether to mark it ready and merge. No merge is implied by this audit.
-6. Deploy to staging first. Production deployment and any public forecast publishing require separate explicit release approval after the gates are evidenced.
+5. Complete a local end-to-end smoke test of the API and frontend on the merged `main` branch, including `/health`, `/ready`, the public status endpoints, and browser loading/error handling.
+6. Before creating cloud resources, agree on the staging provider, budget and account access. Provision a separate staging environment only after explicit authorization; keep publishing disabled. Production deployment and public forecast publishing require separate explicit release approval after all gates are evidenced.
 
 This audit is based on repository code and available GitHub workflow metadata. It is not a claim that tests, cloud deployment, production security review or predictive accuracy have been independently verified.
