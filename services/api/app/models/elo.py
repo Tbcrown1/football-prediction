@@ -54,21 +54,47 @@ def ratings_before(
     ratings: dict[str, float] = {}
     score_pairs: list[tuple[int, int]] = []
 
-    for match in matches:
-        home, away = _get(match, "home_team"), _get(match, "away_team")
-        if not home or not away:
-            continue
-        home_rating = ratings.get(home, initial_rating)
-        away_rating = ratings.get(away, initial_rating)
-        home_goals, away_goals = int(_get(match, "home_goals")), int(_get(match, "away_goals"))
-        actual = 1.0 if home_goals > away_goals else 0.5 if home_goals == away_goals else 0.0
-        ratings[home] = update_rating(
-            home_rating, away_rating, actual, k_factor, home_advantage
-        )
-        ratings[away] = update_rating(
-            away_rating, home_rating, 1.0 - actual, k_factor, -home_advantage
-        )
-        score_pairs.append((home_goals, away_goals))
+    # Apply all results from a calendar date against the same opening ratings.
+    # Date-only sources do not establish an ordering between same-day fixtures.
+    index = 0
+    while index < len(matches):
+        match_date = _get(matches[index], "match_date")
+        end = index
+        while end < len(matches) and _get(matches[end], "match_date") == match_date:
+            end += 1
+
+        opening_ratings = dict(ratings)
+        rating_deltas: dict[str, float] = {}
+        for match in matches[index:end]:
+            home, away = _get(match, "home_team"), _get(match, "away_team")
+            if not home or not away:
+                continue
+            home_rating = opening_ratings.get(home, initial_rating)
+            away_rating = opening_ratings.get(away, initial_rating)
+            home_goals = int(_get(match, "home_goals"))
+            away_goals = int(_get(match, "away_goals"))
+            actual_home = (
+                1.0 if home_goals > away_goals
+                else 0.5 if home_goals == away_goals
+                else 0.0
+            )
+            expected_home = expected_score(
+                home_rating, away_rating, home_advantage
+            )
+            expected_away = expected_score(
+                away_rating, home_rating, -home_advantage
+            )
+            rating_deltas[home] = rating_deltas.get(home, 0.0) + (
+                k_factor * (actual_home - expected_home)
+            )
+            rating_deltas[away] = rating_deltas.get(away, 0.0) + (
+                k_factor * ((1.0 - actual_home) - expected_away)
+            )
+            score_pairs.append((home_goals, away_goals))
+
+        for team, delta in rating_deltas.items():
+            ratings[team] = opening_ratings.get(team, initial_rating) + delta
+        index = end
 
     return ratings, score_pairs
 
