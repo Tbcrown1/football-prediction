@@ -14,7 +14,10 @@ DEFAULT_DB = Path(os.getenv("FOOTBALL_DB_PATH", "data/football.sqlite3"))
 
 
 def connect(db_path: str | Path | None = None):
-    if os.getenv("FOOTBALL_STORAGE_BACKEND", "sqlite").lower() == "firestore":
+    # An explicit path is an explicit request for an isolated local SQLite
+    # database. This takes precedence over the process-wide backend setting so
+    # tests and one-off local tools cannot accidentally write to production.
+    if db_path is None and os.getenv("FOOTBALL_STORAGE_BACKEND", "sqlite").lower() == "firestore":
         try:
             from google.cloud import firestore
         except ImportError as exc:
