@@ -6,7 +6,7 @@ An autonomous football forecasting platform. It collects permitted public footba
 
 - Autonomous collection of public fixtures and historical results.
 - Independent match modelling; no copied predictions, tips or scorelines from rival prediction websites.
-- Up to 10 daily exact-score forecasts, but fewer or none when the evidence is insufficient.
+- Up to 10 daily governed forecasts from a larger reserve candidate pool; fewer when fewer than 10 fixtures pass every evidence and integrity check.
 - 1X2 probabilities, expected goals, scoreline distributions, goal totals and BTTS.
 - Immutable forecast history and separate actual-result reconciliation.
 - Chronological backtesting, calibration, model versioning and public performance reporting.
@@ -31,7 +31,7 @@ The source repositories are community-maintained, not guaranteed live-score serv
 
 ## Repository status
 
-The `autonomous-ai-pipeline` branch contains the implemented ingestion, SQLite/Firestore storage adapters, four candidate model families, chronological rolling and holdout evaluation, forecast archiving, result reconciliation, governance checks, API security controls and automated CI/emulator tests. The branch is still pre-production: the public forecast endpoint intentionally returns no picks, publishing is hard-disabled, and no cloud environment has been deployed. Historical evaluation has demonstrated internal 1X2 gate eligibility for Poisson, Dixon–Coles and Elo, but the archived live-candidate sample has not yet settled and does not establish real-world predictive performance.
+The `main` branch contains ingestion, SQLite/Firestore storage adapters, four candidate model families, chronological rolling and holdout evaluation, immutable forecast archiving, trusted result reconciliation, governed append-only publication, API security controls and CI/emulator tests. The API is deployed on Cloud Run in `africa-south1`, the daily pipeline runs as a Cloud Run Job, and the public website is hosted on Firebase Hosting. Production publication is limited to forecasts that pass model, freshness, fixture-date, probability and team-conflict gates. The daily publisher targets up to 10 fixtures; it cannot guarantee 10 when the factual source data does not contain at least 10 eligible matches.
 
 Never present demo forecasts as proven performance or guaranteed outcomes.
 
@@ -69,13 +69,13 @@ PYTHONPATH=. python -m unittest discover -s tests -v
 
 ## Production prerequisites
 
-A production deployment still requires a persistent database, a scheduler, monitoring, source-health alerts, security review and a configured hosting project. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
+Production services are deployed, but deployment does not prove operational completeness. Continue validating persistent storage, IAM, monitoring, backups and restore, source freshness and rollback. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
 
 ## Model comparison and governance
 
 The forecasting engine now evaluates separate Poisson, Dixon–Coles and Elo candidates. Rolling-origin evaluation excludes all same-day and future results for each target date and reports Brier score and log loss against a historical-frequency baseline.
 
-Candidate promotion is deliberately conservative: the backtest must be chronological, contain at least 300 evaluated matches by default, and improve Brier score over baseline by at least 1%. If no candidate qualifies, publishing remains disabled. The current Dixon–Coles correction parameter is provisional and has not been fitted per league. No model has yet earned production promotion.
+Candidate promotion is deliberately conservative: separate chronological rolling and walk-forward holdout windows must each contain at least 300 evaluated matches and 30 distinct dates, improve Brier score over the matched baseline by at least 1%, and avoid worse log loss. Publication separately checks evaluation recency, source freshness, future fixture dates, valid promoted-model probabilities and fixture identity. The current Dixon–Coles correction parameter is provisional and has not been fitted per league.
 
 ## Running an evaluation from the locally collected database
 
@@ -85,17 +85,17 @@ After ingestion has populated the SQLite database, run:
 python -m app.jobs.evaluate_models
 ```
 
-This performs a chronological model comparison, applies conservative promotion gates, and stores the report. The public API exposes the latest result at `/api/v1/system/model-status`. Publishing remains disabled regardless of evaluation outcome until the separate publication, result-settlement and operational safety pipeline is implemented.
+This performs chronological rolling and walk-forward holdout evaluation, applies conservative promotion gates, and stores the report. The daily runner then generates a reserve pool of candidates and invokes the separate governed publication stage. Model eligibility alone never bypasses publication checks.
 
 The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
 
 ## Persistent production storage
 
-SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud resources have not been created or deployed.
+SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud Run, Cloud Scheduler and Firebase Hosting are deployed for the current production environment; verify live configuration before changing infrastructure.
 
 ## Scheduled operation
 
-The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs factual data ingestion followed by model evaluation. It is designed to be triggered by Cloud Scheduler. Publishing is still disabled. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
+The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs ingestion, model evaluation, candidate generation, governed publication and performance materialization. Cloud Scheduler triggers the daily job. See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
 
 The public dashboard displays data-source freshness, model-evaluation status and whether forecast publishing is enabled. It does not expose administrative controls or manual prediction editing.
 
@@ -103,18 +103,18 @@ The public dashboard displays data-source freshness, model-evaluation status and
 
 Model evaluation now uses disjoint target-date windows: rolling-origin comparison is restricted to the earlier dates, and a later walk-forward holdout is selected by unique match dates. The two target windows cannot overlap; matches on the same date remain in one segment, and every forecast uses only results strictly before its target date. Earlier holdout results may enter later holdout histories to simulate daily retraining. Holdout reports include Brier score, log loss, 1X2 accuracy, exact-score hit rate where applicable, and probability reliability bins / expected calibration error.
 
-Promotion requires explicitly separate rolling and holdout date windows, at least 30 distinct target dates and 300 evaluated matches in each window, at least 1% Brier improvement over the candidate's own matched baseline in both samples, and no worse log loss than the matched baseline in either window. Missing or weak holdout evidence blocks promotion. Publishing remains hard-disabled even if a candidate passes these evaluation gates; no real-world model performance claim is made until actual collected data has been evaluated.
+Promotion requires explicitly separate rolling and holdout date windows, at least 30 distinct target dates and 300 evaluated matches in each window, at least 1% Brier improvement over the candidate's own matched baseline in both samples, and no worse log loss than the matched baseline in either window. Missing or weak holdout evidence blocks promotion. Passing these evaluation gates is necessary but not sufficient for publication; the separate publication stage applies additional freshness, date, probability and fixture-integrity checks. No real-world model performance claim is made until archived forecasts settle against trusted results.
 
 
 
 ## Historical data-quality reporting
 
-The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Forecast publishing remains disabled.
+The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Publication remains conditional on the separate governance and fixture checks.
 
 
 ## Daily fixture freshness and ranking safeguards
 
-Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector remains capped at ten and skips fixtures that do not meet the model's historical sample requirements. This ranking measures available data depth, not predicted certainty or proven accuracy.
+Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector generates a bounded reserve pool (50 by default, hard-capped at 100) and skips fixtures that do not meet the model's historical sample requirements. The publication stage selects at most ten safe fixtures from that pool. This ranking measures available data depth, not predicted certainty or proven accuracy.
 
 ## Archived forecast scoring
 
