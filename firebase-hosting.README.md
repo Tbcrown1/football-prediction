@@ -7,7 +7,7 @@ Firebase Hosting serves the static React website. The FastAPI service remains on
 - The Cloud Run API must be deployed with `APP_ENV=production` before it is made public.
 - In production, the API middleware allows only `GET` and `HEAD` requests to `/health`, `/api/v1/forecasts/today`, and `/api/v1/public/status`.
 - All other paths return 404. The detailed `/api/v1/system/*` routes, readiness endpoint and API schema are not public.
-- The public status endpoint returns aggregate source counts, limited model-governance status and settled-forecast performance fields. It does not return source URLs, raw match data, or full governance reports.
+- The public status endpoint returns aggregate source counts, limited model-governance status, today's publication count/date/model and settled-forecast performance fields. It does not return source URLs, raw match data, or full governance reports.
 - Keep Firestore server-managed. Do not add public Firestore reads or client credentials.
 - Forecast publication is a separate governed stage. It publishes at most ten fixtures per forecast date, and only when model governance, evaluation recency, source freshness, future-date, probability and fixture-integrity checks pass. Fewer than ten may be published when fewer than ten fixtures qualify.
 
