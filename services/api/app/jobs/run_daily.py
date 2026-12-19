@@ -1,10 +1,11 @@
-"""Scheduled daily ingestion, evaluation, and unpublished forecast generation."""
+"""Scheduled ingestion, evaluation, candidate generation, and governed publication."""
 from __future__ import annotations
 
 from app.jobs.daily_pipeline import run as ingest
 from app.jobs.evaluate_models import run as evaluate
 from app.jobs.generate_forecasts import generate as generate_forecasts
 from app.forecast_archive import initialize_archive, settled_forecast_performance
+from app.publication import publish_eligible_forecasts
 from app.storage import connect, initialize, save_forecast_performance
 
 
@@ -19,6 +20,7 @@ def main() -> dict:
     try:
         initialize(connection)
         initialize_archive(connection)
+        publication = publish_eligible_forecasts(connection)
         performance = settled_forecast_performance(connection)
         save_forecast_performance(connection, performance)
     finally:
@@ -29,7 +31,8 @@ def main() -> dict:
         "evaluation": evaluation,
         "forecast_generation": forecasts,
         "forecast_performance": performance,
-        "publishing_enabled": False,
+        "publication": publication,
+        "publishing_enabled": publication["published"],
     }
 
 
