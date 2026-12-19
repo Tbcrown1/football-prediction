@@ -1,4 +1,4 @@
-"""Generate and archive up to ten evidence-ranked, fresh-source candidate forecasts."""
+"""Generate a bounded reserve pool of evidence-ranked fresh-source candidates."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -16,7 +16,7 @@ from app.storage import connect, initialize, load_matches, source_health
 logger = logging.getLogger("football-forecast-generation")
 
 
-def generate(*, today: str | None = None, limit: int = 10) -> dict:
+def generate(*, today: str | None = None, limit: int = 50) -> dict:
     now = datetime.now(timezone.utc)
     forecast_date = today or now.date().isoformat()
     connection = connect()
@@ -31,7 +31,7 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
         ]
         history = unique_completed_history(matches)
         history_records_excluded = len(raw_completed_history) - len(history)
-        target_count = max(0, min(limit, 10))
+        target_count = max(0, min(int(limit), 100))
 
         fresh_source_matches, freshness = filter_fresh_source_fixtures(matches, sources)
         upcoming, data_quality = select_unique_upcoming(
@@ -89,10 +89,10 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
                 "and away-team away sample, then combined team sample and competition history. "
                 "All training results remain strictly earlier than the fixture date."
             ),
-            "publication_enabled": False,
+            "publication_stage": "separate_governed_stage",
             "note": (
-                "No fresh source means no candidate forecasts. Candidate snapshots are archived "
-                "but are not publicly published."
+                "Candidate snapshots are archived here. The daily runner invokes the separate "
+                "governed publication stage, which publishes at most ten eligible fixtures."
             ),
         }
     finally:
