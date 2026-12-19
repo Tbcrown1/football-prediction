@@ -70,6 +70,10 @@ class ForecastPublicationTests(unittest.TestCase):
             "publication_status": "candidate",
             "forecast": {
                 "match_date": fixture_date,
+                "source_provenance": {
+                    "source_url": "https://source.example/league",
+                    "source_checksum": "checksum",
+                },
                 "poisson": probabilities,
                 "dixon_coles": {
                     "home_win": 0.4, "draw": 0.3, "away_win": 0.3,
@@ -128,6 +132,42 @@ class ForecastPublicationTests(unittest.TestCase):
             self.connection, forecast_date=forecast_calendar_date()
         ), [])
 
+    def test_allows_a_fresh_fixture_source_when_another_source_is_stale(self):
+        self.add_evaluation()
+        self.add_candidate()
+        now = datetime.now(timezone.utc).isoformat()
+        self.connection.execute(
+            """INSERT INTO source_snapshots(
+                source_url, checksum, fetched_at, row_count, status,
+                last_attempt_at, last_attempt_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("https://source.example/stale", "", None, 0, "failed", now, "failed"),
+        )
+        self.connection.commit()
+
+        result = publish_eligible_forecasts(self.connection)
+
+        self.assertTrue(result["published"])
+        self.assertEqual(result["published_count"], 1)
+
+    def test_blocks_publication_when_no_source_is_fresh(self):
+        self.add_evaluation()
+        candidate = self.add_candidate()
+        self.connection.execute(
+            "UPDATE source_snapshots SET status = 'failed' WHERE source_url = ?",
+            ("https://source.example/league",),
+        )
+        self.connection.commit()
+
+        result = publish_eligible_forecasts(self.connection)
+
+        self.assertFalse(result["published"])
+        self.assertIn("no factual data source", result["reason"].lower())
+        self.assertEqual(
+            list_published_forecasts(self.connection, forecast_date=candidate["forecast_date"]),
+            [],
+        )
+
     def test_does_not_publish_invalid_probability_vector(self):
         self.add_evaluation()
         self.add_candidate({
@@ -159,6 +199,10 @@ class ForecastPublicationTests(unittest.TestCase):
                 "publication_status": "candidate",
                 "forecast": {
                     "match_date": fixture_date,
+                    "source_provenance": {
+                        "source_url": "https://source.example/league",
+                        "source_checksum": "checksum",
+                    },
                     "poisson": {
                         "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
                         "most_likely_score": "2-1",
@@ -200,6 +244,10 @@ class ForecastPublicationTests(unittest.TestCase):
                 "publication_status": "candidate",
                 "forecast": {
                     "match_date": fixture_date,
+                    "source_provenance": {
+                        "source_url": "https://source.example/league",
+                        "source_checksum": "checksum",
+                    },
                     "poisson": {"home_win": 0.5, "draw": 0.3, "away_win": 0.2},
                 },
             })
