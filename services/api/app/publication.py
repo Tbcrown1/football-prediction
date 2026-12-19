@@ -10,6 +10,7 @@ from typing import Any
 
 from app.forecast_archive import list_forecast_snapshots
 from app.storage import latest_model_evaluation, source_health
+from app.time_utils import forecast_calendar_date
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -77,7 +78,7 @@ def publish_eligible_forecasts(
     """Publish only the promoted model's valid forecasts; never mutate candidates."""
     initialize_publications(connection)
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    target_date = forecast_date or current.date().isoformat()
+    target_date = forecast_date or forecast_calendar_date(current)
 
     evaluation = latest_model_evaluation(connection)
     if not evaluation:
