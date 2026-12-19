@@ -32,7 +32,7 @@ def main() -> dict:
         "forecast_generation": forecasts,
         "forecast_performance": performance,
         "publication": publication,
-        "publishing_enabled": publication["published"],
+        "published_today": publication["published"],
     }
 
 
