@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from app.forecast_archive import (
@@ -11,6 +11,7 @@ from app.publication import (
     initialize_publications, list_published_forecasts, publish_eligible_forecasts,
 )
 from app.storage import connect, initialize
+from app.time_utils import forecast_calendar_date
 
 
 class ForecastPublicationTests(unittest.TestCase):
@@ -52,8 +53,8 @@ class ForecastPublicationTests(unittest.TestCase):
             "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
             "most_likely_score": "2-1",
         }
-        forecast_date = datetime.now(timezone.utc).date().isoformat()
-        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
+        forecast_date = forecast_calendar_date()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
         match_id = "fixture-publication-test"
         model_version = "test-model-v1"
         record = {
@@ -124,7 +125,7 @@ class ForecastPublicationTests(unittest.TestCase):
         self.assertFalse(result["published"])
         self.assertEqual(result["published_count"], 0)
         self.assertEqual(list_published_forecasts(
-            self.connection, forecast_date=datetime.now(timezone.utc).date().isoformat()
+            self.connection, forecast_date=forecast_calendar_date()
         ), [])
 
     def test_does_not_publish_invalid_probability_vector(self):
@@ -139,8 +140,8 @@ class ForecastPublicationTests(unittest.TestCase):
 
     def test_publishes_ten_from_a_larger_safe_candidate_pool(self):
         self.add_evaluation()
-        forecast_date = datetime.now(timezone.utc).date().isoformat()
-        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
+        forecast_date = forecast_calendar_date()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
         records = []
         for index in range(12):
             match_id = f"fixture-publication-pool-{index}"
@@ -180,8 +181,8 @@ class ForecastPublicationTests(unittest.TestCase):
 
     def test_repeat_publication_reports_existing_count_without_duplicate_writes(self):
         self.add_evaluation()
-        forecast_date = datetime.now(timezone.utc).date().isoformat()
-        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
+        forecast_date = forecast_calendar_date()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
         records = []
         for index in range(10):
             match_id = f"fixture-publication-repeat-{index}"
