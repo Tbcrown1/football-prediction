@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.forecast_archive import (
@@ -53,6 +53,7 @@ class ForecastPublicationTests(unittest.TestCase):
             "most_likely_score": "2-1",
         }
         forecast_date = datetime.now(timezone.utc).date().isoformat()
+        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
         match_id = "fixture-publication-test"
         model_version = "test-model-v1"
         record = {
@@ -60,14 +61,14 @@ class ForecastPublicationTests(unittest.TestCase):
             "match_id": match_id,
             "model_version": model_version,
             "forecast_date": forecast_date,
-            "kickoff_time": "2027-01-01T18:00:00+00:00",
+            "kickoff_time": f"{fixture_date}T18:00:00+00:00",
             "competition": "Test League",
             "home_team": "Alpha",
             "away_team": "Beta",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "publication_status": "candidate",
             "forecast": {
-                "match_date": "2027-01-01",
+                "match_date": fixture_date,
                 "poisson": probabilities,
                 "dixon_coles": {
                     "home_win": 0.4, "draw": 0.3, "away_win": 0.3,
@@ -88,7 +89,7 @@ class ForecastPublicationTests(unittest.TestCase):
         )
         self.assertEqual(len(published), 1)
         self.assertEqual(published[0]["model"], "poisson")
-        self.assertEqual(published[0]["match_date"], "2027-01-01")
+        self.assertEqual(published[0]["match_date"], candidate["forecast"]["match_date"])
         self.assertEqual(published[0]["forecast"]["home_win"], 0.55)
         self.assertNotIn("dixon_coles", published[0]["forecast"])
         archived = list_forecast_snapshots(self.connection)
@@ -139,6 +140,7 @@ class ForecastPublicationTests(unittest.TestCase):
     def test_publishes_ten_from_a_larger_safe_candidate_pool(self):
         self.add_evaluation()
         forecast_date = datetime.now(timezone.utc).date().isoformat()
+        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
         records = []
         for index in range(12):
             match_id = f"fixture-publication-pool-{index}"
@@ -148,14 +150,14 @@ class ForecastPublicationTests(unittest.TestCase):
                 "match_id": match_id,
                 "model_version": model_version,
                 "forecast_date": forecast_date,
-                "kickoff_time": "2027-01-01T18:00:00+00:00",
+                "kickoff_time": f"{fixture_date}T18:00:00+00:00",
                 "competition": "Test League",
                 "home_team": f"Alpha {index}",
                 "away_team": f"Beta {index}",
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "publication_status": "candidate",
                 "forecast": {
-                    "match_date": "2027-01-01",
+                    "match_date": fixture_date,
                     "poisson": {
                         "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
                         "most_likely_score": "2-1",
@@ -179,6 +181,7 @@ class ForecastPublicationTests(unittest.TestCase):
     def test_repeat_publication_reports_existing_count_without_duplicate_writes(self):
         self.add_evaluation()
         forecast_date = datetime.now(timezone.utc).date().isoformat()
+        fixture_date = (datetime.now(timezone.utc).date() + timedelta(days=7)).isoformat()
         records = []
         for index in range(10):
             match_id = f"fixture-publication-repeat-{index}"
@@ -188,14 +191,14 @@ class ForecastPublicationTests(unittest.TestCase):
                 "match_id": match_id,
                 "model_version": model_version,
                 "forecast_date": forecast_date,
-                "kickoff_time": "2027-01-01T18:00:00+00:00",
+                "kickoff_time": f"{fixture_date}T18:00:00+00:00",
                 "competition": "Repeat League",
                 "home_team": f"Home {index}",
                 "away_team": f"Away {index}",
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "publication_status": "candidate",
                 "forecast": {
-                    "match_date": "2027-01-01",
+                    "match_date": fixture_date,
                     "poisson": {"home_win": 0.5, "draw": 0.3, "away_win": 0.2},
                 },
             })
