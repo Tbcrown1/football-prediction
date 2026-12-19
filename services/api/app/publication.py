@@ -307,7 +307,7 @@ def publish_eligible_forecasts(
     }
 
 
-def list_published_forecasts(connection, *, forecast_date: str, limit: int = 100) -> list[dict[str, Any]]:
+def list_published_forecasts(connection, *, forecast_date: str, limit: int = 10) -> list[dict[str, Any]]:
     initialize_publications(connection)
     limit = max(1, min(int(limit), 500))
     if not isinstance(connection, sqlite3.Connection):
