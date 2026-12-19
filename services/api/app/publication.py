@@ -72,6 +72,7 @@ def publish_eligible_forecasts(
     forecast_date: str | None = None,
     now: datetime | None = None,
     max_evaluation_age_days: int = 7,
+    limit: int = 10,
 ) -> dict[str, Any]:
     """Publish only the promoted model's valid forecasts; never mutate candidates."""
     initialize_publications(connection)
@@ -170,13 +171,23 @@ def publish_eligible_forecasts(
         )
     ]
     excluded_conflicts = len(records) - len(safe_records)
-    records = safe_records
+    eligible_candidate_count = len(safe_records)
+    safe_records.sort(key=lambda record: (
+        record["match_date"],
+        str(record.get("competition") or "").casefold(),
+        str(record.get("home_team") or "").casefold(),
+        str(record.get("away_team") or "").casefold(),
+    ))
+    publication_limit = max(1, min(int(limit), 10))
+    records = safe_records[:publication_limit]
 
     if not records:
         return {
-            "published": False, "published_count": 0, "candidate_count": 0,
+            "published": False, "published_count": 0,
+            "candidate_count": eligible_candidate_count, "selected_count": 0,
+            "publication_target_count": publication_limit,
             "excluded_conflicting_fixture_count": excluded_conflicts,
-            "reason": "No future fixtures remain after fixture-integrity checks.",
+            "reason": "No eligible future fixtures remain after publication and fixture-integrity checks.",
         }
 
     inserted = 0
@@ -214,7 +225,9 @@ def publish_eligible_forecasts(
     return {
         "published": inserted > 0 or bool(records),
         "published_count": inserted,
-        "candidate_count": len(records),
+        "candidate_count": eligible_candidate_count,
+        "selected_count": len(records),
+        "publication_target_count": publication_limit,
         "excluded_conflicting_fixture_count": excluded_conflicts,
         "model": model_name,
         "forecast_date": target_date,
