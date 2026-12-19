@@ -339,8 +339,13 @@ def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not record.get("match_id") or not record.get("forecast_date"):
             continue
         try:
-            date.fromisoformat(match_date)
+            parsed_match_date = date.fromisoformat(match_date)
+            parsed_forecast_date = date.fromisoformat(record.get("forecast_date"))
         except (TypeError, ValueError):
+            continue
+        if parsed_match_date < parsed_forecast_date:
+            continue
+        if not _valid_probabilities(record.get("forecast")):
             continue
         if not competition or not home or not away or home.casefold() == away.casefold():
             continue
