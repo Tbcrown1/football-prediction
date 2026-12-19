@@ -133,13 +133,20 @@ def readiness():
 
 @app.get("/api/v1/forecasts/today")
 def todays_forecasts():
-    # Candidate snapshots are never exposed as official forecasts.
-    return {
-        "date": datetime.now(timezone.utc).date().isoformat(),
-        "items": [],
-        "published": False,
-        "message": "No model has passed the publishing gate; candidate forecasts remain unpublished.",
-    }
+    """Return only immutable, governance-approved public forecast records."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    connection = connect()
+    try:
+        initialize(connection)
+        items = list_published_forecasts(connection, forecast_date=today)
+        return {
+            "date": today,
+            "items": items,
+            "published": bool(items),
+            "message": None if items else "No forecasts have passed all publication checks for today.",
+        }
+    finally:
+        connection.close()
 
 
 @app.get("/api/v1/public/status")
@@ -151,13 +158,16 @@ def public_status():
         sources = source_health(connection)
         latest_model = latest_model_evaluation(connection)
         latest_performance = latest_forecast_performance(connection)
+        today_publication = publication_status(
+            connection, forecast_date=datetime.now(timezone.utc).date().isoformat()
+        )
 
         if latest_model is None:
             public_model_status = {
                 "evaluated": False,
                 "completed_matches": 0,
                 "promoted_model": None,
-                "publishing_enabled": False,
+                "publishing_enabled": today_publication["published"],
             }
         else:
             governance = latest_model["governance"]
@@ -165,7 +175,7 @@ def public_status():
                 "evaluated": True,
                 "completed_matches": latest_model["match_count"],
                 "promoted_model": governance.get("promoted_model"),
-                "publishing_enabled": False,
+                "publishing_enabled": today_publication["published"],
             }
 
         if latest_performance is None:
@@ -212,7 +222,8 @@ def public_status():
             },
             "modelStatus": public_model_status,
             "performance": public_performance,
-            "publishing_enabled": False,
+            "publication": today_publication,
+            "publishing_enabled": today_publication["published"],
         }
     finally:
         connection.close()
