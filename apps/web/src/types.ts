@@ -3,6 +3,7 @@ export type Forecast = {
   matchDate: string;
   kickoff: string | null;
   competition: string;
+  model: string;
   home: string;
   away: string;
   homeWin: number;
