@@ -197,10 +197,11 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 100
         query = (
             connection.collection("published_forecasts")
             .where("forecast_date", "==", forecast_date)
-            .order_by("published_at", direction="DESCENDING")
             .limit(limit)
         )
-        return [document.to_dict() for document in query.stream()]
+        records = [document.to_dict() for document in query.stream()]
+        records.sort(key=lambda item: item.get("published_at") or "", reverse=True)
+        return records
 
     rows = connection.execute(
         """SELECT payload_json FROM published_forecasts
