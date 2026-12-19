@@ -19,7 +19,7 @@ An autonomous football forecasting platform. It collects permitted public footba
 - `services/api/app/ingestion`: adapters for permitted public factual football datasets.
 - `services/api/app/models`: independent statistical model primitives.
 - Development persistence: SQLite with source provenance and checksums.
-- Production target: Cloud Run services/jobs, Cloud Scheduler and a persistent hosted database.
+- Production runtime: Cloud Run API and daily job, Cloud Scheduler, and the configured hosted database.
 
 ## Data-source policy
 
