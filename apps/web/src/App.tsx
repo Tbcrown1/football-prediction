@@ -61,7 +61,7 @@ export default function App() {
         <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(`${f.matchDate}T12:00:00`).toLocaleDateString()} <span>·</span> {f.kickoff ? f.kickoff : "Kickoff time unavailable"}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div></div>
         <div className="probabilities"><div><span>HOME</span><b>{pct(f.homeWin)}</b></div><div><span>DRAW</span><b>{pct(f.draw)}</b></div><div><span>AWAY</span><b>{pct(f.awayWin)}</b></div></div>
         <div className="score"><span>TOP SCORELINE</span><strong>{f.mostLikelyScore}</strong><small>{pct(f.scoreProbability)} probability</small></div>
-        <div className={`confidence ${f.confidence}`}>{f.confidence} confidence</div>
+        <div className="confidence low">{f.model} model</div>
       </article>)}
     </section>
 
