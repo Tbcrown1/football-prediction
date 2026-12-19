@@ -177,10 +177,19 @@ def public_status():
         else:
             report = latest_performance["report"]
             matched_sample = report.get("matched_sample")
+            settled_forecast_count = report.get("settled_forecast_count", 0)
+            matched_forecast_count = (
+                matched_sample.get("evaluated_forecast_count", 0)
+                if isinstance(matched_sample, dict) else 0
+            )
             public_performance = {
-                "evaluated": bool(report.get("evaluated", False)),
+                "evaluated": bool(
+                    report.get("evaluated", False)
+                    or settled_forecast_count
+                    or matched_forecast_count
+                ),
                 "reason": report.get("reason"),
-                "settled_forecast_count": report.get("settled_forecast_count", 0),
+                "settled_forecast_count": settled_forecast_count,
                 "matched_fixture_count_all_families": report.get(
                     "matched_fixture_count_all_families", 0
                 ),
