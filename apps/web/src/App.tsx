@@ -49,13 +49,13 @@ export default function App() {
     </section>
 
     <section className="section-head" id="today">
-      <div><div className="eyebrow">THE DAILY BOARD</div><h2>Today's selected fixtures</h2><p>Ranked by model suitability. Scorelines are probability estimates, not certainties.</p></div>
-      <div className="count"><strong>{items.length || "—"}</strong><span> / 10 PICKS</span></div>
+      <div><div className="eyebrow">THE DAILY BOARD</div><h2>Today's selected fixtures</h2><p>Selected from fresh fixtures with sufficient historical evidence. Scorelines are probability estimates, not certainties.</p></div>
+      <div className="count"><strong>{items.length}</strong><span> / 10 PICKS</span></div>
     </section>
 
     {loading && <div className="notice">Connecting to forecast service…</div>}
     {error && <div className="notice warning">{error}. Start the API to load published forecasts.</div>}
-    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>The daily board will populate only after fresh fixture data is available and a model passes chronological evaluation gates.</p></div>}
+    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>No fixtures passed every publication check for {publicationStatus?.forecast_date ?? "today"}. The board can show up to ten when that many valid fixtures are available; it never invents matches.</p></div>}
 
     <section className="forecast-list">
       {items.slice(0, 10).map((f, index) => <article className="match-card" key={f.id}>
