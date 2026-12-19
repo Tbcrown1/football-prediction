@@ -11,6 +11,7 @@ from app.storage import (
     latest_forecast_performance,
 )
 from app.publication import list_published_forecasts, publication_status
+from app.time_utils import forecast_calendar_date
 
 
 class Settings(BaseSettings):
@@ -135,7 +136,7 @@ def readiness():
 @app.get("/api/v1/forecasts/today")
 def todays_forecasts():
     """Return only immutable, governance-approved public forecast records."""
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = forecast_calendar_date()
     connection = connect()
     try:
         initialize(connection)
@@ -160,7 +161,7 @@ def public_status():
         latest_model = latest_model_evaluation(connection)
         latest_performance = latest_forecast_performance(connection)
         today_publication = publication_status(
-            connection, forecast_date=datetime.now(timezone.utc).date().isoformat()
+            connection, forecast_date=forecast_calendar_date()
         )
 
         if latest_model is None:
@@ -253,7 +254,7 @@ def data_quality():
     try:
         initialize(connection)
         matches = load_matches(connection)
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = forecast_calendar_date()
         audit = audit_match_data(matches, forecast_date=today)
         clean_history = unique_completed_history(matches)
 
