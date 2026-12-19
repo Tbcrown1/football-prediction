@@ -311,21 +311,21 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 10)
     initialize_publications(connection)
     limit = max(1, min(int(limit), 500))
     if not isinstance(connection, sqlite3.Connection):
-        query = (
-            connection.collection("published_forecasts")
-            .where("forecast_date", "==", forecast_date)
-            .limit(limit)
+        query = connection.collection("published_forecasts").where(
+            "forecast_date", "==", forecast_date
         )
         records = [document.to_dict() for document in query.stream()]
         records.sort(key=lambda item: item.get("published_at") or "", reverse=True)
-        return _safe_public_records(records)
+        return _safe_public_records(records)[:limit]
 
     rows = connection.execute(
         """SELECT payload_json FROM published_forecasts
-           WHERE forecast_date = ? ORDER BY published_at DESC, match_id LIMIT ?""",
-        (forecast_date, limit),
+           WHERE forecast_date = ? ORDER BY published_at DESC, match_id""",
+        (forecast_date,),
     ).fetchall()
-    return _safe_public_records([json.loads(row["payload_json"]) for row in rows])
+    return _safe_public_records(
+        [json.loads(row["payload_json"]) for row in rows]
+    )[:limit]
 
 
 def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
