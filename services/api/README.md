@@ -33,7 +33,7 @@ After ingestion has populated the SQLite database, run:
 python -m app.jobs.evaluate_models
 ```
 
-This performs chronological rolling and walk-forward holdout evaluation, applies the configured governance gates, and stores the report. The public API exposes the latest result at `/api/v1/system/model-status`. The separate daily job archives a reserve pool of candidate forecasts, publishes up to ten that pass all publication checks, and materializes settled-forecast performance. Model evaluation itself does not publish forecasts.
+This performs chronological rolling and walk-forward holdout evaluation, applies the configured governance gates, and stores the report. The development-only API exposes the latest result at `/api/v1/system/model-status`; production blocks `/api/v1/system/*` routes. The separate daily job archives a reserve pool of candidate forecasts, publishes up to ten that pass all publication checks, and materializes settled-forecast performance. Model evaluation itself does not publish forecasts.
 
 The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
 
