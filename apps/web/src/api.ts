@@ -28,8 +28,27 @@ function getPublicStatus(): Promise<PublicStatus> {
 }
 
 export async function getForecasts(): Promise<Forecast[]> {
-  const payload = await getJson<{ items: Forecast[] }>("/api/v1/forecasts/today");
-  return payload.items ?? [];
+  const payload = await getJson<{ items: Array<Record<string, any>> }>("/api/v1/forecasts/today");
+  return (payload.items ?? []).map((item) => {
+    const forecast = item.forecast ?? {};
+    return {
+      id: item.forecast_id ?? item.match_id,
+      matchDate: item.match_date,
+      kickoff: item.kickoff_time ?? null,
+      competition: item.competition ?? "Competition unavailable",
+      home: item.home_team ?? "Home team",
+      away: item.away_team ?? "Away team",
+      homeWin: forecast.home_win,
+      draw: forecast.draw,
+      awayWin: forecast.away_win,
+      expectedHomeGoals: null,
+      expectedAwayGoals: null,
+      mostLikelyScore: forecast.most_likely_score ?? "—",
+      scoreProbability: forecast.score_probability ?? null,
+      confidence: "low" as const,
+      status: "published" as const,
+    };
+  });
 }
 
 export async function getSystemStatus(): Promise<{
