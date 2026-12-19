@@ -12,13 +12,14 @@ from app.data_quality import (
     select_unique_upcoming, unique_completed_history,
 )
 from app.storage import connect, initialize, load_matches, source_health
+from app.time_utils import forecast_calendar_date
 
 logger = logging.getLogger("football-forecast-generation")
 
 
 def generate(*, today: str | None = None, limit: int = 50) -> dict:
     now = datetime.now(timezone.utc)
-    forecast_date = today or now.date().isoformat()
+    forecast_date = today or forecast_calendar_date(now)
     connection = connect()
     try:
         initialize(connection)
