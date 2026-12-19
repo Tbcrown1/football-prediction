@@ -28,14 +28,17 @@ def _parse_datetime(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def _publication_key(match_id: str, forecast_date: str) -> str:
-    return hashlib.sha256(f"{match_id}|{forecast_date}".encode()).hexdigest()
+def _publication_key(match_id: str, forecast_date: str, model_version: str) -> str:
+    return hashlib.sha256(
+        f"{match_id}|{forecast_date}|{model_version}".encode()
+    ).hexdigest()
 
 
 def initialize_publications(connection) -> None:
     if not isinstance(connection, sqlite3.Connection):
         return
-    connection.execute("""
+
+    table_sql = """
         CREATE TABLE IF NOT EXISTS published_forecasts (
             publication_id TEXT PRIMARY KEY,
             match_id TEXT NOT NULL,
@@ -43,10 +46,48 @@ def initialize_publications(connection) -> None:
             published_at TEXT NOT NULL,
             model_name TEXT NOT NULL,
             evaluation_id TEXT,
-            payload_json TEXT NOT NULL,
-            UNIQUE(match_id, forecast_date)
+            payload_json TEXT NOT NULL
         )
-    """)
+    """
+    connection.execute(table_sql)
+
+    # Older releases enforced one row per match/date. That prevented a corrected,
+    # versioned publication from replacing a legacy record that is now hidden by
+    # public integrity filters. Preserve every old row while removing that
+    # obsolete pair constraint; publication_id remains the idempotency key.
+    unique_pair_constraint = False
+    for index in connection.execute("PRAGMA index_list('published_forecasts')").fetchall():
+        if not index["unique"]:
+            continue
+        columns = [
+            row["name"]
+            for row in connection.execute(
+                f'PRAGMA index_info("{index["name"]}")'
+            ).fetchall()
+        ]
+        if columns == ["match_id", "forecast_date"]:
+            unique_pair_constraint = True
+            break
+
+    if unique_pair_constraint:
+        connection.execute("DROP INDEX IF EXISTS idx_published_forecasts_date")
+        connection.execute(
+            "ALTER TABLE published_forecasts RENAME TO published_forecasts_legacy"
+        )
+        connection.execute(table_sql)
+        connection.execute(
+            """
+            INSERT INTO published_forecasts(
+                publication_id, match_id, forecast_date, published_at,
+                model_name, evaluation_id, payload_json
+            )
+            SELECT publication_id, match_id, forecast_date, published_at,
+                   model_name, evaluation_id, payload_json
+            FROM published_forecasts_legacy
+            """
+        )
+        connection.execute("DROP TABLE published_forecasts_legacy")
+
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_published_forecasts_date "
         "ON published_forecasts(forecast_date, published_at)"
@@ -220,7 +261,7 @@ def publish_eligible_forecasts(
         from google.api_core.exceptions import AlreadyExists
         collection = connection.collection("published_forecasts")
         for payload in records:
-            publication_id = _publication_key(payload["match_id"], target_date)
+            publication_id = _publication_key(payload["match_id"], target_date, str(payload.get("model_version") or "unknown"))
             document = collection.document(publication_id)
             try:
                 document.create({
@@ -233,7 +274,7 @@ def publish_eligible_forecasts(
                 continue
     else:
         for payload in records:
-            publication_id = _publication_key(payload["match_id"], target_date)
+            publication_id = _publication_key(payload["match_id"], target_date, str(payload.get("model_version") or "unknown"))
             cursor = connection.execute(
                 """INSERT OR IGNORE INTO published_forecasts(
                     publication_id, match_id, forecast_date, published_at,
@@ -281,36 +322,56 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 100
 
     rows = connection.execute(
         """SELECT payload_json FROM published_forecasts
-           WHERE forecast_date = ? ORDER BY published_at, match_id LIMIT ?""",
+           WHERE forecast_date = ? ORDER BY published_at DESC, match_id LIMIT ?""",
         (forecast_date, limit),
     ).fetchall()
     return _safe_public_records([json.loads(row["payload_json"]) for row in rows])
 
 
 def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Hide legacy records without match dates and all same-day team conflicts."""
-    appearances: dict[tuple[str, str, str], int] = {}
-    eligible = []
+    """Hide malformed legacy records, deduplicate versions, and reject team conflicts."""
+    valid = []
     for record in records:
         match_date = record.get("match_date")
         competition = str(record.get("competition") or "").strip().casefold()
         home = str(record.get("home_team") or "").strip()
         away = str(record.get("away_team") or "").strip()
+        if not record.get("match_id") or not record.get("forecast_date"):
+            continue
         try:
             date.fromisoformat(match_date)
         except (TypeError, ValueError):
             continue
         if not competition or not home or not away or home.casefold() == away.casefold():
             continue
-        eligible.append(record)
-        for team in (home, away):
-            key = (competition, match_date, team.casefold())
+        valid.append(record)
+
+    # Different model versions may append a corrected forecast for the same
+    # fixture/date. Expose only the newest valid version, never the legacy row.
+    latest_by_fixture: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in sorted(
+        valid, key=lambda item: str(item.get("published_at") or ""), reverse=True
+    ):
+        key = (str(record["match_id"]), str(record["forecast_date"]))
+        latest_by_fixture.setdefault(key, record)
+
+    eligible = list(latest_by_fixture.values())
+    appearances: dict[tuple[str, str, str], int] = {}
+    for record in eligible:
+        competition = str(record.get("competition") or "").strip().casefold()
+        for field in ("home_team", "away_team"):
+            team = str(record.get(field) or "").strip().casefold()
+            key = (competition, record["match_date"], team)
             appearances[key] = appearances.get(key, 0) + 1
+
     return [
         record for record in eligible
         if all(
-            appearances[(str(record.get("competition") or "").strip().casefold(),
-                         record["match_date"], str(record.get(field) or "").strip().casefold())] == 1
+            appearances[(
+                str(record.get("competition") or "").strip().casefold(),
+                record["match_date"],
+                str(record.get(field) or "").strip().casefold(),
+            )] == 1
             for field in ("home_team", "away_team")
         )
     ]
