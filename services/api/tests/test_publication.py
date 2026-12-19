@@ -176,6 +176,44 @@ class ForecastPublicationTests(unittest.TestCase):
             10,
         )
 
+    def test_repeat_publication_reports_existing_count_without_duplicate_writes(self):
+        self.add_evaluation()
+        forecast_date = datetime.now(timezone.utc).date().isoformat()
+        records = []
+        for index in range(10):
+            match_id = f"fixture-publication-repeat-{index}"
+            model_version = "test-model-v1"
+            records.append({
+                "forecast_id": forecast_id(match_id, model_version, forecast_date),
+                "match_id": match_id,
+                "model_version": model_version,
+                "forecast_date": forecast_date,
+                "kickoff_time": "2027-01-01T18:00:00+00:00",
+                "competition": "Repeat League",
+                "home_team": f"Home {index}",
+                "away_team": f"Away {index}",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "publication_status": "candidate",
+                "forecast": {
+                    "match_date": "2027-01-01",
+                    "poisson": {"home_win": 0.5, "draw": 0.3, "away_win": 0.2},
+                },
+            })
+        save_forecast_snapshots(self.connection, records)
+
+        first = publish_eligible_forecasts(self.connection)
+        second = publish_eligible_forecasts(self.connection)
+
+        self.assertEqual(first["published_count"], 10)
+        self.assertEqual(first["newly_published_count"], 10)
+        self.assertEqual(second["published_count"], 10)
+        self.assertEqual(second["newly_published_count"], 0)
+        self.assertEqual(
+            len(list_published_forecasts(self.connection, forecast_date=forecast_date)),
+            10,
+        )
+
+
     def test_publishes_fewer_than_ten_only_when_fewer_than_ten_are_eligible(self):
         self.add_evaluation()
         candidate = self.add_candidate()
