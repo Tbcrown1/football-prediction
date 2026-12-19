@@ -136,5 +136,60 @@ class ForecastPublicationTests(unittest.TestCase):
         self.assertEqual(result["published_count"], 0)
 
 
+    def test_publishes_ten_from_a_larger_safe_candidate_pool(self):
+        self.add_evaluation()
+        forecast_date = datetime.now(timezone.utc).date().isoformat()
+        records = []
+        for index in range(12):
+            match_id = f"fixture-publication-pool-{index}"
+            model_version = "test-model-v1"
+            records.append({
+                "forecast_id": forecast_id(match_id, model_version, forecast_date),
+                "match_id": match_id,
+                "model_version": model_version,
+                "forecast_date": forecast_date,
+                "kickoff_time": "2027-01-01T18:00:00+00:00",
+                "competition": "Test League",
+                "home_team": f"Alpha {index}",
+                "away_team": f"Beta {index}",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "publication_status": "candidate",
+                "forecast": {
+                    "match_date": "2027-01-01",
+                    "poisson": {
+                        "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
+                        "most_likely_score": "2-1",
+                    },
+                },
+            })
+        save_forecast_snapshots(self.connection, records)
+
+        result = publish_eligible_forecasts(self.connection)
+
+        self.assertTrue(result["published"])
+        self.assertEqual(result["candidate_count"], 12)
+        self.assertEqual(result["selected_count"], 10)
+        self.assertEqual(result["publication_target_count"], 10)
+        self.assertEqual(result["published_count"], 10)
+        self.assertEqual(
+            len(list_published_forecasts(self.connection, forecast_date=forecast_date)),
+            10,
+        )
+
+    def test_publishes_fewer_than_ten_only_when_fewer_than_ten_are_eligible(self):
+        self.add_evaluation()
+        candidate = self.add_candidate()
+        result = publish_eligible_forecasts(self.connection)
+
+        self.assertTrue(result["published"])
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertEqual(result["selected_count"], 1)
+        self.assertEqual(result["published_count"], 1)
+        self.assertEqual(
+            len(list_published_forecasts(self.connection, forecast_date=candidate["forecast_date"])),
+            1,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
