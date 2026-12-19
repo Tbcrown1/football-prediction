@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,25 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(loaded[0]["source_url"], row["source_url"])
             connection.close()
 
+
+    def test_explicit_sqlite_path_overrides_firestore_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database_path = Path(tmp) / "isolated.sqlite3"
+            with patch.dict(
+                os.environ,
+                {
+                    "FOOTBALL_STORAGE_BACKEND": "firestore",
+                    "GOOGLE_CLOUD_PROJECT": "production-project-must-not-be-used",
+                },
+            ):
+                with patch("google.cloud.firestore.Client") as firestore_client:
+                    connection = connect(database_path)
+                    try:
+                        self.assertIsInstance(connection, sqlite3.Connection)
+                        self.assertTrue(database_path.exists())
+                        firestore_client.assert_not_called()
+                    finally:
+                        connection.close()
 
     def test_firestore_database_id_can_target_a_restore_database(self):
         with patch.dict(

@@ -65,6 +65,48 @@ class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(firestore.collection_name, "source_snapshots")
         self.assertEqual(firestore.query.limit_count, 1)
 
+    async def test_production_guard_allows_only_public_read_routes(self):
+        with patch.dict(os.environ, {"APP_ENV": "production"}):
+            import app.main as main
+            main = importlib.reload(main)
+
+            async def call_next(_request):
+                return Response("ok")
+
+            def request_for(path, method="GET"):
+                return Request({
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": method,
+                    "scheme": "https",
+                    "path": path,
+                    "raw_path": path.encode(),
+                    "query_string": b"",
+                    "headers": [],
+                    "server": ("example.test", 443),
+                    "client": ("127.0.0.1", 12345),
+                })
+
+            allowed = await main.production_public_route_guard(
+                request_for("/api/v1/public/status"), call_next
+            )
+            self.assertEqual(allowed.status_code, 200)
+
+            blocked = await main.production_public_route_guard(
+                request_for("/api/v1/system/data-quality"), call_next
+            )
+            self.assertEqual(blocked.status_code, 404)
+
+            blocked_method = await main.production_public_route_guard(
+                request_for("/api/v1/forecasts/today", "POST"), call_next
+            )
+            self.assertEqual(blocked_method.status_code, 405)
+            self.assertEqual(blocked_method.headers["Allow"], "GET, HEAD")
+
+        import app.main as main
+        importlib.reload(main)
+
     async def test_production_disables_schema_routes_and_sets_security_headers(self):
         with patch.dict(
             os.environ,
