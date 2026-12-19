@@ -1,0 +1,118 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.forecast_archive import (
+    forecast_id, initialize_archive, list_forecast_snapshots, save_forecast_snapshots,
+)
+from app.publication import (
+    initialize_publications, list_published_forecasts, publish_eligible_forecasts,
+)
+from app.storage import connect, initialize
+
+
+class ForecastPublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.connection = connect(Path(self.tmp.name) / "publication.sqlite3")
+        initialize(self.connection)
+        initialize_archive(self.connection)
+        initialize_publications(self.connection)
+        now = datetime.now(timezone.utc).isoformat()
+        self.connection.execute(
+            """INSERT INTO source_snapshots(
+                source_url, checksum, fetched_at, row_count, status,
+                last_attempt_at, last_attempt_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("https://source.example/league", "checksum", now, 10, "ok", now, "ok"),
+        )
+        self.connection.commit()
+
+    def tearDown(self):
+        self.connection.close()
+        self.tmp.cleanup()
+
+    def add_evaluation(self, *, eligible=True, promoted_model="poisson"):
+        governance = {
+            "eligible": eligible,
+            "promoted_model": promoted_model,
+            "reason": "Passed test governance." if eligible else "No model passed.",
+        }
+        self.connection.execute(
+            """INSERT INTO model_evaluations(match_count, report_json, governance_json)
+               VALUES (?, ?, ?)""",
+            (1000, json.dumps({}), json.dumps(governance)),
+        )
+        self.connection.commit()
+
+    def add_candidate(self, probabilities=None):
+        probabilities = probabilities or {
+            "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
+            "most_likely_score": "2-1",
+        }
+        forecast_date = datetime.now(timezone.utc).date().isoformat()
+        match_id = "fixture-publication-test"
+        model_version = "test-model-v1"
+        record = {
+            "forecast_id": forecast_id(match_id, model_version, forecast_date),
+            "match_id": match_id,
+            "model_version": model_version,
+            "forecast_date": forecast_date,
+            "kickoff_time": "2027-01-01T18:00:00+00:00",
+            "competition": "Test League",
+            "home_team": "Alpha",
+            "away_team": "Beta",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "publication_status": "candidate",
+            "forecast": {
+                "match_date": "2027-01-01",
+                "poisson": probabilities,
+                "dixon_coles": {
+                    "home_win": 0.4, "draw": 0.3, "away_win": 0.3,
+                },
+            },
+        }
+        save_forecast_snapshots(self.connection, [record])
+        return record
+
+    def test_publishes_only_promoted_model_and_preserves_candidate_archive(self):
+        self.add_evaluation()
+        candidate = self.add_candidate()
+        result = publish_eligible_forecasts(self.connection)
+        self.assertTrue(result["published"])
+        self.assertEqual(result["published_count"], 1)
+        published = list_published_forecasts(
+            self.connection, forecast_date=candidate["forecast_date"]
+        )
+        self.assertEqual(len(published), 1)
+        self.assertEqual(published[0]["model"], "poisson")
+        self.assertEqual(published[0]["forecast"]["home_win"], 0.55)
+        self.assertNotIn("dixon_coles", published[0]["forecast"])
+        archived = list_forecast_snapshots(self.connection)
+        self.assertEqual(archived[0]["publication_status"], "candidate")
+        self.assertEqual(archived[0]["forecast"]["poisson"]["home_win"], 0.55)
+
+    def test_does_not_publish_when_governance_gate_fails(self):
+        self.add_evaluation(eligible=False, promoted_model=None)
+        self.add_candidate()
+        result = publish_eligible_forecasts(self.connection)
+        self.assertFalse(result["published"])
+        self.assertEqual(result["published_count"], 0)
+        self.assertEqual(list_published_forecasts(
+            self.connection, forecast_date=datetime.now(timezone.utc).date().isoformat()
+        ), [])
+
+    def test_does_not_publish_invalid_probability_vector(self):
+        self.add_evaluation()
+        self.add_candidate({
+            "home_win": 0.7, "draw": 0.2, "away_win": 0.2,
+        })
+        result = publish_eligible_forecasts(self.connection)
+        self.assertFalse(result["published"])
+        self.assertEqual(result["published_count"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
