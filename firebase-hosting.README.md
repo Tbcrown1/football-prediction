@@ -38,10 +38,10 @@ gcloud.cmd run services update football-prediction-api `
   --project football-prediction-2026 `
   --region africa-south1 `
   --allow-unauthenticated `
-  --update-env-vars "APP_ENV=production,CORS_ORIGINS=https://football-prediction-2026.web.app,https://football-prediction-2026.firebaseapp.com"
+  --update-env-vars "APP_ENV=production,CORS_ORIGINS=https://football-prediction-2026.web.app"
 ```
 
-Add any verified custom domain to `CORS_ORIGINS` before using it. Do not include wildcard origins.
+Add any verified custom domain to `CORS_ORIGINS` before using it. Do not include wildcard origins. The `firebaseapp.com` alias is not enabled unless you add it explicitly.
 
 Verify that public requests to `/health` and `/api/v1/public/status` work, while `/ready`, `/docs`, `/api/v1/system/data-quality` and write methods are rejected. The website's browser requests must originate from the Firebase Hosting domain.
 
