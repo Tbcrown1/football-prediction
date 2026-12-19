@@ -83,6 +83,108 @@ class ForecastPublicationTests(unittest.TestCase):
         save_forecast_snapshots(self.connection, [record])
         return record
 
+    def test_legacy_hidden_record_does_not_block_a_corrected_version(self):
+        self.add_evaluation()
+        candidate = self.add_candidate()
+        legacy_payload = {
+            "match_id": candidate["match_id"],
+            "forecast_date": candidate["forecast_date"],
+            "model": "poisson",
+            "home_team": candidate["home_team"],
+            "away_team": candidate["away_team"],
+        }
+        self.connection.execute(
+            """INSERT INTO published_forecasts(
+                publication_id, match_id, forecast_date, published_at,
+                model_name, evaluation_id, payload_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                "legacy-hidden-publication",
+                candidate["match_id"],
+                candidate["forecast_date"],
+                datetime.now(timezone.utc).isoformat(),
+                "poisson",
+                "legacy-evaluation",
+                json.dumps(legacy_payload),
+            ),
+        )
+        self.connection.commit()
+
+        result = publish_eligible_forecasts(self.connection)
+        visible = list_published_forecasts(
+            self.connection, forecast_date=candidate["forecast_date"]
+        )
+        stored_count = self.connection.execute(
+            "SELECT COUNT(*) FROM published_forecasts WHERE match_id = ? AND forecast_date = ?",
+            (candidate["match_id"], candidate["forecast_date"]),
+        ).fetchone()[0]
+
+        self.assertEqual(result["published_count"], 1)
+        self.assertEqual(len(visible), 1)
+        self.assertEqual(visible[0]["match_date"], candidate["forecast"]["match_date"])
+        self.assertEqual(stored_count, 2)
+
+    def test_migrates_legacy_unique_match_date_constraint_without_losing_rows(self):
+        self.connection.execute("DROP INDEX IF EXISTS idx_published_forecasts_date")
+        self.connection.execute("DROP TABLE published_forecasts")
+        self.connection.execute(
+            """CREATE TABLE published_forecasts (
+                publication_id TEXT PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                forecast_date TEXT NOT NULL,
+                published_at TEXT NOT NULL,
+                model_name TEXT NOT NULL,
+                evaluation_id TEXT,
+                payload_json TEXT NOT NULL,
+                UNIQUE(match_id, forecast_date)
+            )"""
+        )
+        self.connection.execute(
+            """INSERT INTO published_forecasts(
+                publication_id, match_id, forecast_date, published_at,
+                model_name, evaluation_id, payload_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                "legacy-row",
+                "legacy-match",
+                forecast_calendar_date(),
+                datetime.now(timezone.utc).isoformat(),
+                "poisson",
+                "legacy-evaluation",
+                json.dumps({"legacy": True}),
+            ),
+        )
+        self.connection.commit()
+
+        initialize_publications(self.connection)
+
+        self.connection.execute(
+            """INSERT INTO published_forecasts(
+                publication_id, match_id, forecast_date, published_at,
+                model_name, evaluation_id, payload_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                "corrected-row",
+                "legacy-match",
+                forecast_calendar_date(),
+                datetime.now(timezone.utc).isoformat(),
+                "poisson",
+                "new-evaluation",
+                json.dumps({"corrected": True}),
+            ),
+        )
+        self.connection.commit()
+        rows = self.connection.execute(
+            "SELECT payload_json FROM published_forecasts WHERE match_id = ?",
+            ("legacy-match",),
+        ).fetchall()
+
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(
+            {json.loads(row["payload_json"]).get("legacy", False) for row in rows},
+            {True, False},
+        )
+
     def test_publishes_only_promoted_model_and_preserves_candidate_archive(self):
         self.add_evaluation()
         candidate = self.add_candidate()
