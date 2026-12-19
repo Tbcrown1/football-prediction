@@ -1,11 +1,12 @@
 
-"""Daily public-data ingestion entry point.
+"""Daily public-data ingestion phase used by the autonomous runner.
 
 Run from services/api:
     python -m app.jobs.daily_pipeline
 
-This phase only ingests and stores factual match data. It deliberately does not
-publish forecasts until backtesting, freshness, and model-quality gates exist.
+This module only refreshes and stores factual match data. The production daily
+orchestrator is app.jobs.run_daily, which subsequently evaluates models,
+generates private candidate snapshots, and invokes governed publication.
 """
 from __future__ import annotations
 
