@@ -86,7 +86,7 @@ def run() -> dict:
             "evaluation": report,
             "holdout_validation": holdout,
             "governance": governance,
-            "publishing_enabled": False,
+            "publication_stage": "not_run_by_model_evaluation",
         }
 
         logger.info("Model evaluation completed: %s", result)
