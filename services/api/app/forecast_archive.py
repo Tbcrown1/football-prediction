@@ -10,7 +10,7 @@ from typing import Any
 
 
 def forecast_id(match_id: str, model_version: str, forecast_date: str) -> str:
-    """One immutable snapshot per fixture/model version/UTC forecast date."""
+    """One immutable snapshot per fixture/model version/Nigeria forecast calendar date."""
     raw = f"{match_id}|{model_version}|{forecast_date}".encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 

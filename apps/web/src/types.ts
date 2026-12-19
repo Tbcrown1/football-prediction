@@ -35,7 +35,6 @@ export type ModelStatus = {
   evaluated_at?: string | null;
   completed_matches?: number;
   promoted_model?: string | null;
-  publishing_enabled: boolean;
   governance?: {
     eligible: boolean;
     reason: string;
@@ -65,4 +64,11 @@ export type ForecastPerformance = {
     }>;
   };
   sample_size_warning?: string;
+};
+
+export type PublicationStatus = {
+  published: boolean;
+  published_count: number;
+  forecast_date: string;
+  model: string | null;
 };

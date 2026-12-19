@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { DataHealth, Forecast, ForecastPerformance, ModelStatus } from "./types";
+import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
 
 const API = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -13,6 +13,7 @@ type PublicStatus = {
   dataHealth: DataHealth;
   modelStatus: ModelStatus;
   performance: ForecastPerformance;
+  publication: PublicationStatus;
 };
 
 let publicStatusRequest: Promise<PublicStatus> | null = null;
@@ -55,9 +56,10 @@ export async function getForecasts(): Promise<Forecast[]> {
 export async function getSystemStatus(): Promise<{
   dataHealth: DataHealth;
   modelStatus: ModelStatus;
+  publication: PublicationStatus;
 }> {
   const status = await getPublicStatus();
-  return { dataHealth: status.dataHealth, modelStatus: status.modelStatus };
+  return { dataHealth: status.dataHealth, modelStatus: status.modelStatus, publication: status.publication };
 }
 
 export async function getForecastPerformance(): Promise<ForecastPerformance> {

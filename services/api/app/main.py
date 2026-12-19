@@ -11,6 +11,7 @@ from app.storage import (
     latest_forecast_performance,
 )
 from app.publication import list_published_forecasts, publication_status
+from app.time_utils import forecast_calendar_date
 
 
 class Settings(BaseSettings):
@@ -135,7 +136,7 @@ def readiness():
 @app.get("/api/v1/forecasts/today")
 def todays_forecasts():
     """Return only immutable, governance-approved public forecast records."""
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = forecast_calendar_date()
     connection = connect()
     try:
         initialize(connection)
@@ -160,7 +161,7 @@ def public_status():
         latest_model = latest_model_evaluation(connection)
         latest_performance = latest_forecast_performance(connection)
         today_publication = publication_status(
-            connection, forecast_date=datetime.now(timezone.utc).date().isoformat()
+            connection, forecast_date=forecast_calendar_date()
         )
 
         if latest_model is None:
@@ -168,7 +169,6 @@ def public_status():
                 "evaluated": False,
                 "completed_matches": 0,
                 "promoted_model": None,
-                "publishing_enabled": today_publication["published"],
             }
         else:
             governance = latest_model["governance"]
@@ -176,7 +176,6 @@ def public_status():
                 "evaluated": True,
                 "completed_matches": latest_model["match_count"],
                 "promoted_model": governance.get("promoted_model"),
-                "publishing_enabled": today_publication["published"],
             }
 
         if latest_performance is None:
@@ -226,7 +225,6 @@ def public_status():
             "modelStatus": public_model_status,
             "performance": public_performance,
             "publication": today_publication,
-            "publishing_enabled": today_publication["published"],
         }
     finally:
         connection.close()
@@ -256,7 +254,7 @@ def data_quality():
     try:
         initialize(connection)
         matches = load_matches(connection)
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = forecast_calendar_date()
         audit = audit_match_data(matches, forecast_date=today)
         clean_history = unique_completed_history(matches)
 
@@ -283,7 +281,6 @@ def data_quality():
                 "conflicting_result_groups": "Fixtures with incompatible final scores or a mixture of scheduled and completed records; excluded from training and forecast selection.",
                 "coverage_warning": "A valid record count does not prove that every competition, team or season is complete.",
             },
-            "publishing_enabled": False,
         }
     finally:
         connection.close()
@@ -291,7 +288,7 @@ def data_quality():
 
 @app.get("/api/v1/system/model-status")
 def model_status():
-    """Publicly expose the latest evaluation; no result means no model is promoted."""
+    """Expose the latest evaluation to development-only callers."""
     connection = connect()
     try:
         initialize(connection)
@@ -300,8 +297,7 @@ def model_status():
             return {
                 "evaluated": False,
                 "promoted_model": None,
-                "publishing_enabled": False,
-                "message": "No model evaluation has been recorded yet.",
+                    "message": "No model evaluation has been recorded yet.",
             }
         return {
             "evaluated": True,
@@ -310,7 +306,6 @@ def model_status():
             "report": latest["report"],
             "governance": latest["governance"],
             "promoted_model": latest["governance"].get("promoted_model"),
-            "publishing_enabled": False,
         }
     finally:
         connection.close()
@@ -327,12 +322,10 @@ def forecast_performance():
             return {
                 "evaluated": False,
                 "reason": "No scheduled forecast-performance snapshot has been recorded yet.",
-                "publishing_enabled": False,
-            }
+                }
         return {
             **latest["report"],
             "snapshot_generated_at": latest["generated_at"],
-            "publishing_enabled": False,
         }
     finally:
         connection.close()

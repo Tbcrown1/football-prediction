@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, CalendarDays, ShieldCheck, Target, TrendingUp } from "lucide-react";
 import { getForecasts, getForecastPerformance, getSystemStatus } from "./api";
-import type { DataHealth, Forecast, ForecastPerformance, ModelStatus } from "./types";
+import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
 
 function pct(value: number) { return `${(value * 100).toFixed(1)}%`; }
 function metric(value: number | null | undefined) { return value == null ? "—" : value.toFixed(3); }
@@ -12,6 +12,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [dataHealth, setDataHealth] = useState<DataHealth | null>(null);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [publicationStatus, setPublicationStatus] = useState<PublicationStatus | null>(null);
   const [performance, setPerformance] = useState<ForecastPerformance | null>(null);
 
   useEffect(() => {
@@ -20,6 +21,7 @@ export default function App() {
         setItems(forecasts);
         setDataHealth(status.dataHealth);
         setModelStatus(status.modelStatus);
+        setPublicationStatus(status.publication);
         setPerformance(report);
       })
       .catch((e: Error) => setError(e.message))
@@ -43,17 +45,17 @@ export default function App() {
     <section className="system-strip" aria-label="Autonomous system status">
       <div><span>DATA SOURCES</span><strong>{dataHealth ? `${dataHealth.fresh_source_count}/${dataHealth.source_count}` : "—"}</strong><small>fresh within 72 hours</small></div>
       <div><span>MODEL VALIDATION</span><strong>{modelStatus?.promoted_model ?? "Not promoted"}</strong><small>{modelStatus?.evaluated ? `${modelStatus.completed_matches ?? 0} completed matches evaluated` : "Awaiting first evaluation"}</small></div>
-      <div><span>PUBLISHING</span><strong>{modelStatus?.publishing_enabled ? "Enabled" : "Disabled"}</strong><small>only enabled after validation gates</small></div>
+      <div><span>TODAY'S PUBLISHED</span><strong>{publicationStatus?.published_count ?? 0} / 10</strong><small>{publicationStatus?.forecast_date ?? "Awaiting status"} · {publicationStatus?.model ?? "No published model"}</small></div>
     </section>
 
     <section className="section-head" id="today">
-      <div><div className="eyebrow">THE DAILY BOARD</div><h2>Today's selected fixtures</h2><p>Ranked by model suitability. Scorelines are probability estimates, not certainties.</p></div>
-      <div className="count"><strong>{items.length || "—"}</strong><span> / 10 PICKS</span></div>
+      <div><div className="eyebrow">THE DAILY BOARD</div><h2>Today's selected fixtures</h2><p>Selected from fresh fixtures with sufficient historical evidence. Scorelines are probability estimates, not certainties.</p></div>
+      <div className="count"><strong>{items.length}</strong><span> / 10 PICKS</span></div>
     </section>
 
     {loading && <div className="notice">Connecting to forecast service…</div>}
     {error && <div className="notice warning">{error}. Start the API to load published forecasts.</div>}
-    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>The daily board will populate only after fresh fixture data is available and a model passes chronological evaluation gates.</p></div>}
+    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>No fixtures passed every publication check for {publicationStatus?.forecast_date ?? "today"}. The board can show up to ten when that many valid fixtures are available; it never invents matches.</p></div>}
 
     <section className="forecast-list">
       {items.slice(0, 10).map((f, index) => <article className="match-card" key={f.id}>
@@ -122,7 +124,7 @@ export default function App() {
         <span>05 · EVIDENCE BEFORE PUBLISHING</span>
         <h3>Chronological evaluation</h3>
         <p>Historical fixtures are tested in date order. For each target match, only completed results strictly before its date may be used; matches on the same date are excluded to prevent future-information leakage.</p>
-        <small>Promotion requires at least 300 evaluated matches in both rolling evaluation and a separate later-date holdout, plus at least a 1% Brier-score improvement over the matched baseline in both. Publishing remains disabled until the required gates and separate release review are satisfied.</small>
+        <small>Promotion requires at least 300 evaluated matches in both rolling evaluation and a separate later-date holdout, plus at least a 1% Brier-score improvement over the matched baseline in both. The model must pass separate chronological rolling and holdout gates; each fixture then passes freshness, date, probability and integrity checks before publication.</small>
       </article>
     </section>
 

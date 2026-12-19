@@ -1,4 +1,4 @@
-"""Generate and archive up to ten evidence-ranked, fresh-source candidate forecasts."""
+"""Generate a bounded reserve pool of evidence-ranked fresh-source candidates."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -12,13 +12,14 @@ from app.data_quality import (
     select_unique_upcoming, unique_completed_history,
 )
 from app.storage import connect, initialize, load_matches, source_health
+from app.time_utils import forecast_calendar_date
 
 logger = logging.getLogger("football-forecast-generation")
 
 
-def generate(*, today: str | None = None, limit: int = 10) -> dict:
+def generate(*, today: str | None = None, limit: int = 50) -> dict:
     now = datetime.now(timezone.utc)
-    forecast_date = today or now.date().isoformat()
+    forecast_date = today or forecast_calendar_date(now)
     connection = connect()
     try:
         initialize(connection)
@@ -31,7 +32,7 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
         ]
         history = unique_completed_history(matches)
         history_records_excluded = len(raw_completed_history) - len(history)
-        target_count = max(0, min(limit, 10))
+        target_count = max(0, min(int(limit), 100))
 
         fresh_source_matches, freshness = filter_fresh_source_fixtures(matches, sources)
         upcoming, data_quality = select_unique_upcoming(
@@ -58,6 +59,18 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
                     "reason": "Insufficient eligible pre-match history for the goal model.",
                 })
                 continue
+            source_url = fixture.get("source_url")
+            source_checksum = fixture.get("source_checksum")
+            if not source_url or not source_checksum:
+                skipped.append({
+                    "match_id": fixture["match_id"],
+                    "reason": "Missing current source URL or checksum provenance.",
+                })
+                continue
+            forecast["source_provenance"] = {
+                "source_url": source_url,
+                "source_checksum": source_checksum,
+            }
             model_version = forecast["model_version"]
             record_id = forecast_id(fixture["match_id"], model_version, forecast_date)
             records.append({
@@ -89,10 +102,10 @@ def generate(*, today: str | None = None, limit: int = 10) -> dict:
                 "and away-team away sample, then combined team sample and competition history. "
                 "All training results remain strictly earlier than the fixture date."
             ),
-            "publication_enabled": False,
+            "publication_stage": "separate_governed_stage",
             "note": (
-                "No fresh source means no candidate forecasts. Candidate snapshots are archived "
-                "but are not publicly published."
+                "Candidate snapshots are archived here. The daily runner invokes the separate "
+                "governed publication stage, which publishes at most ten eligible fixtures."
             ),
         }
     finally:
