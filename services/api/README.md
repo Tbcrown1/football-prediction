@@ -37,7 +37,7 @@ This performs chronological rolling and walk-forward holdout evaluation, applies
 
 The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
 
-The public `GET /api/v1/system/model-status` endpoint exposes the most recent stored evaluation and promotion-gate decision. The endpoint reports the latest evaluation and governance decision. A candidate passing a backtest is not, by itself, sufficient to publish public forecasts.
+The development-only `GET /api/v1/system/model-status` endpoint exposes the most recent stored evaluation and promotion-gate decision. Production exposes only `/health`, `/api/v1/forecasts/today` and `/api/v1/public/status`; `/api/v1/system/*` routes are blocked by the production route allowlist. A candidate passing a backtest is not, by itself, sufficient to publish public forecasts.
 
 ## Persistent production storage
 
