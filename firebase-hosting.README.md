@@ -31,19 +31,28 @@ Only deploy after the production API code containing the route allowlist has bee
 
 ### 1. Configure Cloud Run
 
-From an authenticated PowerShell terminal, after the protected API revision is deployed, set the exact Hosting origins and allow public invocation:
+From an authenticated PowerShell terminal, after the protected API revision is deployed, first set production mode and the exact Hosting origin while the service is still private:
 
 ```powershell
 gcloud.cmd run services update football-prediction-api `
   --project football-prediction-2026 `
   --region africa-south1 `
-  --allow-unauthenticated `
   --update-env-vars "APP_ENV=production,CORS_ORIGINS=https://football-prediction-2026.web.app"
 ```
 
-Add any verified custom domain to `CORS_ORIGINS` before using it. Do not include wildcard origins. The `firebaseapp.com` alias is not enabled unless you add it explicitly.
+Keep the service private while you test the new revision with an authenticated identity token. Confirm `/health` and `/api/v1/public/status` return successfully, while `/ready`, `/docs`, `/api/v1/system/data-quality` return 404 and write methods return 405.
 
-Verify that public requests to `/health` and `/api/v1/public/status` work, while `/ready`, `/docs`, `/api/v1/system/data-quality` and write methods are rejected. The website's browser requests must originate from the Firebase Hosting domain.
+Only after those checks pass, grant public invocation:
+
+```powershell
+gcloud.cmd run services add-iam-policy-binding football-prediction-api `
+  --project football-prediction-2026 `
+  --region africa-south1 `
+  --member="allUsers" `
+  --role="roles/run.invoker"
+```
+
+Add any verified custom domain to `CORS_ORIGINS` before using it. Do not include wildcard origins. The `firebaseapp.com` alias is not enabled unless you add it explicitly.
 
 ### 2. Build the website
 
