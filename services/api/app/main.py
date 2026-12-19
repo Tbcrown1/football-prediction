@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 import sqlite3
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.data_quality import audit_match_data, unique_completed_history
@@ -38,6 +39,31 @@ app.add_middleware(
     allow_headers=["Content-Type"],
     max_age=600,
 )
+
+
+PUBLIC_PRODUCTION_PATHS = {
+    "/health",
+    "/api/v1/forecasts/today",
+    "/api/v1/public/status",
+}
+
+
+@app.middleware("http")
+async def production_public_route_guard(request, call_next):
+    """Expose only explicitly approved read-only routes on the public service."""
+    if production:
+        if request.method not in {"GET", "HEAD"}:
+            return JSONResponse(
+                status_code=405,
+                content={"detail": "Method not allowed."},
+                headers={"Allow": "GET, HEAD"},
+            )
+        if request.url.path not in PUBLIC_PRODUCTION_PATHS:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": "Not found."},
+            )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -112,6 +138,73 @@ def todays_forecasts():
         "published": False,
         "message": "No model has passed the publishing gate; candidate forecasts remain unpublished.",
     }
+
+
+@app.get("/api/v1/public/status")
+def public_status():
+    """Return a deliberately limited status summary for the public website."""
+    connection = connect()
+    try:
+        initialize(connection)
+        sources = source_health(connection)
+        latest_model = latest_model_evaluation(connection)
+        latest_performance = latest_forecast_performance(connection)
+
+        if latest_model is None:
+            public_model_status = {
+                "evaluated": False,
+                "completed_matches": 0,
+                "promoted_model": None,
+                "publishing_enabled": False,
+            }
+        else:
+            governance = latest_model["governance"]
+            public_model_status = {
+                "evaluated": True,
+                "completed_matches": latest_model["match_count"],
+                "promoted_model": governance.get("promoted_model"),
+                "publishing_enabled": False,
+            }
+
+        if latest_performance is None:
+            public_performance = {
+                "evaluated": False,
+                "reason": "No scheduled forecast-performance snapshot has been recorded yet.",
+                "publishing_enabled": False,
+            }
+        else:
+            report = latest_performance["report"]
+            matched_sample = report.get("matched_sample")
+            public_performance = {
+                "evaluated": bool(report.get("evaluated", False)),
+                "reason": report.get("reason"),
+                "settled_forecast_count": report.get("settled_forecast_count", 0),
+                "matched_fixture_count_all_families": report.get(
+                    "matched_fixture_count_all_families", 0
+                ),
+                "matched_sample": {
+                    "evaluated_forecast_count": matched_sample.get(
+                        "evaluated_forecast_count", 0
+                    ),
+                    "models": matched_sample.get("models", {}),
+                } if isinstance(matched_sample, dict) else None,
+                "sample_size_warning": report.get("sample_size_warning"),
+                "publishing_enabled": False,
+            }
+
+        return {
+            "dataHealth": {
+                "source_count": len(sources),
+                "fresh_source_count": sum(
+                    1 for source in sources if source["fresh"]
+                ),
+            },
+            "modelStatus": public_model_status,
+            "performance": public_performance,
+            "publishing_enabled": False,
+        }
+    finally:
+        connection.close()
 
 
 @app.get("/api/v1/system/data-health")
