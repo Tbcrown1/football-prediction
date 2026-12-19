@@ -96,9 +96,14 @@ def publish_eligible_forecasts(
                 "reason": "The latest model evaluation is missing, future-dated, or too old."}
 
     sources = source_health(connection)
-    if not sources or any(not source.get("fresh") for source in sources):
+    fresh_sources = {
+        source.get("source_url"): source
+        for source in sources
+        if source.get("fresh") is True and source.get("source_url")
+    }
+    if not fresh_sources:
         return {"published": False, "published_count": 0,
-                "reason": "Publication blocked because one or more factual data sources are stale or unavailable."}
+                "reason": "Publication blocked because no factual data source is currently fresh."}
 
     candidates = list_forecast_snapshots(connection, limit=500)
     records = []
@@ -110,6 +115,16 @@ def publish_eligible_forecasts(
         if not match_id or match_id in seen_matches:
             continue
         forecast = candidate.get("forecast") or {}
+        provenance = forecast.get("source_provenance") or {}
+        source_url = provenance.get("source_url")
+        source_checksum = provenance.get("source_checksum")
+        current_source = fresh_sources.get(source_url)
+        if (
+            current_source is None
+            or not source_checksum
+            or source_checksum != current_source.get("checksum")
+        ):
+            continue
         fixture_date = forecast.get("match_date")
         if not isinstance(fixture_date, str) or fixture_date < target_date:
             continue
