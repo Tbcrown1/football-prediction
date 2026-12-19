@@ -27,20 +27,6 @@ app = FastAPI(
     redoc_url=None if production else "/redoc",
     openapi_url=None if production else "/openapi.json",
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        origin.strip().rstrip("/")
-        for origin in settings.cors_origins.split(",")
-        if origin.strip()
-    ],
-    allow_credentials=False,
-    allow_methods=["GET"],
-    allow_headers=["Content-Type"],
-    max_age=600,
-)
-
-
 PUBLIC_PRODUCTION_PATHS = {
     "/health",
     "/api/v1/forecasts/today",
@@ -84,7 +70,23 @@ async def security_headers(request, call_next):
             "Strict-Transport-Security",
             "max-age=31536000",
         )
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip().rstrip("/")
+        for origin in settings.cors_origins.split(",")
+        if origin.strip()
+    ],
+    allow_credentials=False,
+    allow_methods=["GET"],
+    allow_headers=["Content-Type"],
+    max_age=600,
+)
 
 
 @app.get("/health")
