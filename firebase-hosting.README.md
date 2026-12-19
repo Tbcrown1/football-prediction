@@ -9,7 +9,7 @@ Firebase Hosting serves the static React website. The FastAPI service remains on
 - All other paths return 404. The detailed `/api/v1/system/*` routes, readiness endpoint and API schema are not public.
 - The public status endpoint returns aggregate source counts, limited model-governance status and settled-forecast performance fields. It does not return source URLs, raw match data, or full governance reports.
 - Keep Firestore server-managed. Do not add public Firestore reads or client credentials.
-- Forecast publishing remains hard-disabled until its independent evidence and release gates pass.
+- Forecast publication is a separate governed stage. It publishes at most ten fixtures per forecast date, and only when model governance, evaluation recency, source freshness, future-date, probability and fixture-integrity checks pass. Fewer than ten may be published when fewer than ten fixtures qualify.
 
 Firebase Hosting's native Cloud Run rewrites do not support the API's existing `africa-south1` region. Do not add a rewrite to `firebase.json` for this service. Use the API's HTTPS URL as the frontend build-time `VITE_API_BASE_URL` and configure exact production CORS origins on Cloud Run.
 
@@ -21,7 +21,7 @@ Cloud Run API service: `football-prediction-api`
 
 Region: `africa-south1`
 
-API URL: `https://football-prediction-api-ldpo4ohewa-bq.a.run.app`
+API URL: `https://football-prediction-api-70537028722.africa-south1.run.app`
 
 Firebase Hosting output: `apps/web/dist`
 
@@ -34,10 +34,8 @@ Only deploy after the production API code containing the route allowlist has bee
 Run these commands from the repository's `services/api` folder after the code has been merged:
 
 ```powershell
-$IMAGE = "africa-south1-docker.pkg.dev/football-prediction-2026/football-prediction/api:public-read-v1"
-gcloud.cmd auth configure-docker africa-south1-docker.pkg.dev --quiet
-docker build -t $IMAGE .
-docker push $IMAGE
+$IMAGE = "africa-south1-docker.pkg.dev/football-prediction-2026/football-prediction/api:production"
+gcloud.cmd builds submit --project football-prediction-2026 --tag $IMAGE .
 gcloud.cmd run services update football-prediction-api `
   --project football-prediction-2026 `
   --region africa-south1 `
@@ -66,7 +64,7 @@ From the repository root:
 ```powershell
 cd apps/web
 npm.cmd ci
-$env:VITE_API_BASE_URL = "https://football-prediction-api-ldpo4ohewa-bq.a.run.app"
+$env:VITE_API_BASE_URL = "https://football-prediction-api-70537028722.africa-south1.run.app"
 npm.cmd run build
 cd ../..
 ```
@@ -90,7 +88,7 @@ This deploys Hosting only. Firestore rules are not changed by this command. Depl
 - Open `https://football-prediction-2026.web.app`.
 - Confirm the site loads on desktop and mobile.
 - Confirm the browser Network panel shows API calls to the configured Cloud Run URL and no CORS errors.
-- Confirm no forecasts appear while publishing is disabled.
+- Confirm the API returns only forecasts that passed the governed publication checks; if none qualify, the site must show the empty state.
 - Confirm internal system routes remain blocked from the public internet.
 
 Do not deploy Firestore rules or enable forecast publishing as part of the static website deployment.
