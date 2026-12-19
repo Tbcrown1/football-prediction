@@ -29,18 +29,23 @@ Firebase Hosting output: `apps/web/dist`
 
 Only deploy after the production API code containing the route allowlist has been merged and deployed. Do not make the current private service public before that protection is active.
 
-### 1. Configure Cloud Run
+### 1. Build and deploy the protected API revision
 
-From an authenticated PowerShell terminal, after the protected API revision is deployed, first set production mode and the exact Hosting origin while the service is still private:
+Run these commands from the repository's `services/api` folder after the code has been merged:
 
 ```powershell
+$IMAGE = "africa-south1-docker.pkg.dev/football-prediction-2026/football-prediction/api:public-read-v1"
+gcloud.cmd auth configure-docker africa-south1-docker.pkg.dev --quiet
+docker build -t $IMAGE .
+docker push $IMAGE
 gcloud.cmd run services update football-prediction-api `
   --project football-prediction-2026 `
   --region africa-south1 `
+  --image $IMAGE `
   --update-env-vars "APP_ENV=production,CORS_ORIGINS=https://football-prediction-2026.web.app"
 ```
 
-Keep the service private while you test the new revision with an authenticated identity token. Confirm `/health` and `/api/v1/public/status` return successfully, while `/ready`, `/docs`, `/api/v1/system/data-quality` return 404 and write methods return 405.
+This updates the existing Cloud Run service and creates a new revision; it does not grant public access. Keep the service private while you test the new revision with an authenticated identity token. Do not run these commands from the repository root; the Dockerfile is inside `services/api`. Confirm `/health` and `/api/v1/public/status` return successfully, while `/ready`, `/docs`, `/api/v1/system/data-quality` return 404 and write methods return 405.
 
 Only after those checks pass, grant public invocation:
 
