@@ -59,6 +59,18 @@ def generate(*, today: str | None = None, limit: int = 50) -> dict:
                     "reason": "Insufficient eligible pre-match history for the goal model.",
                 })
                 continue
+            source_url = fixture.get("source_url")
+            source_checksum = fixture.get("source_checksum")
+            if not source_url or not source_checksum:
+                skipped.append({
+                    "match_id": fixture["match_id"],
+                    "reason": "Missing current source URL or checksum provenance.",
+                })
+                continue
+            forecast["source_provenance"] = {
+                "source_url": source_url,
+                "source_checksum": source_checksum,
+            }
             model_version = forecast["model_version"]
             record_id = forecast_id(fixture["match_id"], model_version, forecast_date)
             records.append({
