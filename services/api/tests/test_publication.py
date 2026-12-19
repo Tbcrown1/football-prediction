@@ -141,7 +141,7 @@ class ForecastPublicationTests(unittest.TestCase):
                 source_url, checksum, fetched_at, row_count, status,
                 last_attempt_at, last_attempt_status
             ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            ("https://source.example/stale", "", None, 0, "failed", now, "failed"),
+            ("https://source.example/stale", "", now, 0, "failed", now, "failed"),
         )
         self.connection.commit()
 
