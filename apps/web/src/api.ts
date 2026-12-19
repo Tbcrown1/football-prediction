@@ -4,9 +4,27 @@ import type { DataHealth, Forecast, ForecastPerformance, ModelStatus } from "./t
 const API = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API}${path}`);
+  const response = await fetch(`${API}${path}`, { method: "GET" });
   if (!response.ok) throw new Error(`Service request failed: ${path}`);
   return response.json() as Promise<T>;
+}
+
+type PublicStatus = {
+  dataHealth: DataHealth;
+  modelStatus: ModelStatus;
+  performance: ForecastPerformance;
+};
+
+let publicStatusRequest: Promise<PublicStatus> | null = null;
+
+function getPublicStatus(): Promise<PublicStatus> {
+  if (!publicStatusRequest) {
+    publicStatusRequest = getJson<PublicStatus>("/api/v1/public/status").catch((error) => {
+      publicStatusRequest = null;
+      throw error;
+    });
+  }
+  return publicStatusRequest;
 }
 
 export async function getForecasts(): Promise<Forecast[]> {
@@ -18,13 +36,11 @@ export async function getSystemStatus(): Promise<{
   dataHealth: DataHealth;
   modelStatus: ModelStatus;
 }> {
-  const [dataHealth, modelStatus] = await Promise.all([
-    getJson<DataHealth>("/api/v1/system/data-health"),
-    getJson<ModelStatus>("/api/v1/system/model-status"),
-  ]);
-  return { dataHealth, modelStatus };
+  const status = await getPublicStatus();
+  return { dataHealth: status.dataHealth, modelStatus: status.modelStatus };
 }
 
 export async function getForecastPerformance(): Promise<ForecastPerformance> {
-  return getJson<ForecastPerformance>("/api/v1/system/forecast-performance");
+  const status = await getPublicStatus();
+  return status.performance;
 }
