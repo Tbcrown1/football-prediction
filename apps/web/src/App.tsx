@@ -58,7 +58,7 @@ export default function App() {
     <section className="forecast-list">
       {items.slice(0, 10).map((f, index) => <article className="match-card" key={f.id}>
         <div className="match-index">{String(index + 1).padStart(2, "0")}</div>
-        <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(f.kickoff).toLocaleString()}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div></div>
+        <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(`${f.matchDate}T12:00:00`).toLocaleDateString()} <span>·</span> {f.kickoff ? f.kickoff : "Kickoff time unavailable"}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div></div>
         <div className="probabilities"><div><span>HOME</span><b>{pct(f.homeWin)}</b></div><div><span>DRAW</span><b>{pct(f.draw)}</b></div><div><span>AWAY</span><b>{pct(f.awayWin)}</b></div></div>
         <div className="score"><span>TOP SCORELINE</span><strong>{f.mostLikelyScore}</strong><small>{pct(f.scoreProbability)} probability</small></div>
         <div className={`confidence ${f.confidence}`}>{f.confidence} confidence</div>
@@ -73,7 +73,7 @@ export default function App() {
       <div className="system-strip">
         <div><span>SETTLED SNAPSHOTS</span><strong>{performance.settled_forecast_count ?? 0}</strong><small>archived forecasts with final results</small></div>
         <div><span>FOUR-MODEL MATCHED SAMPLE</span><strong>{performance.matched_sample?.evaluated_forecast_count ?? 0}</strong><small>fixtures containing all valid model probabilities</small></div>
-        <div><span>MODEL PUBLISHING</span><strong>Disabled</strong><small>evaluation does not authorize publishing</small></div>
+        <div><span>PERFORMANCE STATUS</span><strong>Measured separately</strong><small>settled results only; not a publishing switch</small></div>
       </div>
       <div className="performance-table">
         <table>
