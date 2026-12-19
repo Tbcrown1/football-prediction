@@ -222,16 +222,20 @@ def publish_eligible_forecasts(
             inserted += cursor.rowcount
         connection.commit()
 
+    total_published = len(list_published_forecasts(
+        connection, forecast_date=target_date, limit=500
+    ))
     return {
-        "published": inserted > 0 or bool(records),
-        "published_count": inserted,
+        "published": total_published > 0,
+        "published_count": total_published,
+        "newly_published_count": inserted,
         "candidate_count": eligible_candidate_count,
         "selected_count": len(records),
         "publication_target_count": publication_limit,
         "excluded_conflicting_fixture_count": excluded_conflicts,
         "model": model_name,
         "forecast_date": target_date,
-        "reason": None if records else "No eligible candidates.",
+        "reason": None if total_published else "No eligible candidates.",
     }
 
 
