@@ -101,7 +101,9 @@ class ForecastPublicationTests(unittest.TestCase):
         second = dict(first)
         second.update({
             "match_id": "fixture-publication-conflict",
-            "forecast_id": "fixture-publication-conflict",
+            "forecast_id": forecast_id(
+                "fixture-publication-conflict", first["model_version"], first["forecast_date"]
+            ),
             "home_team": "Gamma",
             "away_team": "Alpha",
         })
