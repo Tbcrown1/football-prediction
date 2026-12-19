@@ -106,11 +106,15 @@ def publish_eligible_forecasts(
                 "reason": "Publication blocked because no factual data source is currently fresh."}
 
     candidates = list_forecast_snapshots(connection, limit=500)
+    candidate_archive_count = len(candidates)
+    target_date_candidate_count = 0
+    source_provenance_rejected_count = 0
     records = []
     seen_matches = set()
     for candidate in candidates:
         if candidate.get("forecast_date") != target_date:
             continue
+        target_date_candidate_count += 1
         match_id = candidate.get("match_id")
         if not match_id or match_id in seen_matches:
             continue
@@ -124,6 +128,7 @@ def publish_eligible_forecasts(
             or not source_checksum
             or source_checksum != current_source.get("checksum")
         ):
+            source_provenance_rejected_count += 1
             continue
         fixture_date = forecast.get("match_date")
         if not isinstance(fixture_date, str) or fixture_date < target_date:
@@ -200,6 +205,9 @@ def publish_eligible_forecasts(
     if not records:
         return {
             "published": False, "published_count": 0,
+            "candidate_archive_count": candidate_archive_count,
+            "target_date_candidate_count": target_date_candidate_count,
+            "source_provenance_rejected_count": source_provenance_rejected_count,
             "candidate_count": eligible_candidate_count, "selected_count": 0,
             "publication_target_count": publication_limit,
             "excluded_conflicting_fixture_count": excluded_conflicts,
@@ -245,6 +253,9 @@ def publish_eligible_forecasts(
         "published": total_published > 0,
         "published_count": total_published,
         "newly_published_count": inserted,
+        "candidate_archive_count": candidate_archive_count,
+        "target_date_candidate_count": target_date_candidate_count,
+        "source_provenance_rejected_count": source_provenance_rejected_count,
         "candidate_count": eligible_candidate_count,
         "selected_count": len(records),
         "publication_target_count": publication_limit,
