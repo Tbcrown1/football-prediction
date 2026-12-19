@@ -107,7 +107,7 @@ def list_forecast_snapshots(connection, *, limit: int = 100) -> list[dict[str, A
     if not isinstance(connection, sqlite3.Connection):
         query = (
             connection.collection("forecast_archive")
-            .order_by("generated_at", direction="DESC")
+            .order_by("generated_at", direction="DESCENDING")
             .limit(limit)
         )
         rows = []
