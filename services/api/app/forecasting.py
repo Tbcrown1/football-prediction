@@ -146,7 +146,7 @@ def forecast_fixture(
         "ml_logistic": ml,
         # The public-facing baseline remains explicitly Poisson until weights
         # are learned and validated on a separate chronological calibration set.
-        "model_version": "poisson-dixon-coles-elo-ml-candidates-0.3",
+        "model_version": "poisson-dixon-coles-elo-ml-candidates-0.4",
     }
 
 
