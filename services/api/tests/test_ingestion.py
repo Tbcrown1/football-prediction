@@ -24,6 +24,28 @@ class OpenFootballIngestionTests(unittest.TestCase):
             all(source.url.endswith(f"{source.season}_ng1.txt") for source in nigeria)
         )
 
+    def test_verified_european_league_catalogue_covers_four_seasons(self):
+        sources = default_sources(date(2026, 12, 12))
+        expected = {
+            "English Premier League": "en.1",
+            "English Championship": "en.2",
+            "German Bundesliga": "de.1",
+            "Spanish La Liga": "es.1",
+            "Italian Serie A": "it.1",
+            "French Ligue 1": "fr.1",
+            "Dutch Eredivisie": "nl.1",
+            "Portuguese Primeira Liga": "pt.1",
+        }
+        for competition, code in expected.items():
+            selected = [source for source in sources if source.competition == competition]
+            self.assertEqual(
+                [source.season for source in selected],
+                ["2023-24", "2024-25", "2025-26", "2026-27"],
+            )
+            self.assertTrue(
+                all(source.url.endswith(f"/{source.season}/{code}.json") for source in selected)
+            )
+
     def test_json_completed_and_scheduled_matches(self):
         spec = SourceSpec("Test League", "2026-27", "https://example.test/league.json", "json")
         raw = """{

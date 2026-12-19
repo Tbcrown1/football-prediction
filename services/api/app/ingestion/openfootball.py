@@ -38,10 +38,13 @@ def default_sources(today: date | None = None) -> list[SourceSpec]:
     start_year = today.year if today.month >= 7 else today.year - 1
     leagues = [
         ("English Premier League", "en.1"),
+        ("English Championship", "en.2"),
         ("German Bundesliga", "de.1"),
         ("Spanish La Liga", "es.1"),
         ("Italian Serie A", "it.1"),
         ("French Ligue 1", "fr.1"),
+        ("Dutch Eredivisie", "nl.1"),
+        ("Portuguese Primeira Liga", "pt.1"),
     ]
     sources: list[SourceSpec] = []
     for year in range(start_year - 3, start_year + 1):
