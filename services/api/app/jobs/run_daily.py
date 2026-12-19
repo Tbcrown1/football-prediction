@@ -1,4 +1,4 @@
-"""Scheduled daily ingestion, evaluation, and unpublished forecast generation."""
+"""Scheduled ingestion, evaluation, candidate generation, and governed publication."""
 from __future__ import annotations
 
 from app.jobs.daily_pipeline import run as ingest
