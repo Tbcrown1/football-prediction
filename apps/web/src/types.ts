@@ -1,16 +1,18 @@
 export type Forecast = {
   id: string;
-  kickoff: string;
+  matchDate: string;
+  kickoff: string | null;
   competition: string;
+  model: string;
   home: string;
   away: string;
   homeWin: number;
   draw: number;
   awayWin: number;
-  expectedHomeGoals: number;
-  expectedAwayGoals: number;
+  expectedHomeGoals: number | null;
+  expectedAwayGoals: number | null;
   mostLikelyScore: string;
-  scoreProbability: number;
+  scoreProbability: number | null;
   confidence: "low" | "medium" | "high";
   status: "scheduled" | "published" | "settled";
 };

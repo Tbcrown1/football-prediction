@@ -182,8 +182,11 @@ def public_status():
         if latest_performance is None:
             public_performance = {
                 "evaluated": False,
-                "reason": "No scheduled forecast-performance snapshot has been recorded yet.",
-                "publishing_enabled": False,
+                "reason": "No settled forecasts have been evaluated yet.",
+                "settled_forecast_count": 0,
+                "matched_fixture_count_all_families": 0,
+                "matched_sample": {"evaluated_forecast_count": 0, "models": {}},
+                "sample_size_warning": "Performance cannot be assessed until forecasts settle.",
             }
         else:
             report = latest_performance["report"]
@@ -211,7 +214,6 @@ def public_status():
                     "models": matched_sample.get("models", {}),
                 } if isinstance(matched_sample, dict) else None,
                 "sample_size_warning": report.get("sample_size_warning"),
-                "publishing_enabled": False,
             }
 
         return {

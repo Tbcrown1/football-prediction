@@ -111,6 +111,14 @@ def publish_eligible_forecasts(
         fixture_date = forecast.get("match_date")
         if not isinstance(fixture_date, str) or fixture_date < target_date:
             continue
+        try:
+            date.fromisoformat(fixture_date)
+        except ValueError:
+            continue
+        home_team = str(candidate.get("home_team") or "").strip()
+        away_team = str(candidate.get("away_team") or "").strip()
+        if not home_team or not away_team or home_team.casefold() == away_team.casefold():
+            continue
         # Same-day fixtures are published only when an explicit timezone-aware
         # kickoff timestamp proves the match has not started.
         if fixture_date == target_date:
@@ -130,6 +138,7 @@ def publish_eligible_forecasts(
             "forecast_id": candidate.get("forecast_id"),
             "match_id": match_id,
             "forecast_date": target_date,
+            "match_date": fixture_date,
             "kickoff_time": candidate.get("kickoff_time"),
             "competition": candidate.get("competition"),
             "home_team": candidate.get("home_team"),
@@ -144,9 +153,31 @@ def publish_eligible_forecasts(
         records.append(payload)
         seen_matches.add(match_id)
 
+    # A club can appear in only one fixture per competition and calendar date.
+    # Exclude every fixture involving a conflicting team; do not pick a winner.
+    appearances: dict[tuple[str, str, str], int] = {}
+    for record in records:
+        competition_key = str(record.get("competition") or "").strip().casefold()
+        for team in (record["home_team"], record["away_team"]):
+            key = (competition_key, record["match_date"], team.strip().casefold())
+            appearances[key] = appearances.get(key, 0) + 1
+    safe_records = [
+        record for record in records
+        if all(
+            appearances[(str(record.get("competition") or "").strip().casefold(),
+                         record["match_date"], team.strip().casefold())] == 1
+            for team in (record["home_team"], record["away_team"])
+        )
+    ]
+    excluded_conflicts = len(records) - len(safe_records)
+    records = safe_records
+
     if not records:
-        return {"published": False, "published_count": 0,
-                "reason": "No future fixtures have valid forecasts from the promoted model."}
+        return {
+            "published": False, "published_count": 0, "candidate_count": 0,
+            "excluded_conflicting_fixture_count": excluded_conflicts,
+            "reason": "No future fixtures remain after fixture-integrity checks.",
+        }
 
     inserted = 0
     evaluation_id = str(evaluation.get("evaluation_id") or "")
@@ -184,6 +215,7 @@ def publish_eligible_forecasts(
         "published": inserted > 0 or bool(records),
         "published_count": inserted,
         "candidate_count": len(records),
+        "excluded_conflicting_fixture_count": excluded_conflicts,
         "model": model_name,
         "forecast_date": target_date,
         "reason": None if records else "No eligible candidates.",
@@ -201,14 +233,43 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 100
         )
         records = [document.to_dict() for document in query.stream()]
         records.sort(key=lambda item: item.get("published_at") or "", reverse=True)
-        return records
+        return _safe_public_records(records)
 
     rows = connection.execute(
         """SELECT payload_json FROM published_forecasts
            WHERE forecast_date = ? ORDER BY published_at, match_id LIMIT ?""",
         (forecast_date, limit),
     ).fetchall()
-    return [json.loads(row["payload_json"]) for row in rows]
+    return _safe_public_records([json.loads(row["payload_json"]) for row in rows])
+
+
+def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hide legacy records without match dates and all same-day team conflicts."""
+    appearances: dict[tuple[str, str, str], int] = {}
+    eligible = []
+    for record in records:
+        match_date = record.get("match_date")
+        competition = str(record.get("competition") or "").strip().casefold()
+        home = str(record.get("home_team") or "").strip()
+        away = str(record.get("away_team") or "").strip()
+        try:
+            date.fromisoformat(match_date)
+        except (TypeError, ValueError):
+            continue
+        if not competition or not home or not away or home.casefold() == away.casefold():
+            continue
+        eligible.append(record)
+        for team in (home, away):
+            key = (competition, match_date, team.casefold())
+            appearances[key] = appearances.get(key, 0) + 1
+    return [
+        record for record in eligible
+        if all(
+            appearances[(str(record.get("competition") or "").strip().casefold(),
+                         record["match_date"], str(record.get(field) or "").strip().casefold())] == 1
+            for field in ("home_team", "away_team")
+        )
+    ]
 
 
 def publication_status(connection, *, forecast_date: str) -> dict[str, Any]:

@@ -88,11 +88,33 @@ class ForecastPublicationTests(unittest.TestCase):
         )
         self.assertEqual(len(published), 1)
         self.assertEqual(published[0]["model"], "poisson")
+        self.assertEqual(published[0]["match_date"], "2027-01-01")
         self.assertEqual(published[0]["forecast"]["home_win"], 0.55)
         self.assertNotIn("dixon_coles", published[0]["forecast"])
         archived = list_forecast_snapshots(self.connection)
         self.assertEqual(archived[0]["publication_status"], "candidate")
         self.assertEqual(archived[0]["forecast"]["poisson"]["home_win"], 0.55)
+
+    def test_excludes_all_fixtures_when_a_team_appears_twice_same_competition_date(self):
+        self.add_evaluation()
+        first = self.add_candidate()
+        second = dict(first)
+        second.update({
+            "match_id": "fixture-publication-conflict",
+            "forecast_id": forecast_id(
+                "fixture-publication-conflict", first["model_version"], first["forecast_date"]
+            ),
+            "home_team": "Gamma",
+            "away_team": "Alpha",
+        })
+        save_forecast_snapshots(self.connection, [second])
+        result = publish_eligible_forecasts(self.connection)
+        self.assertFalse(result["published"])
+        self.assertEqual(result["published_count"], 0)
+        self.assertEqual(result["excluded_conflicting_fixture_count"], 2)
+        self.assertEqual(list_published_forecasts(
+            self.connection, forecast_date=first["forecast_date"]
+        ), [])
 
     def test_does_not_publish_when_governance_gate_fails(self):
         self.add_evaluation(eligible=False, promoted_model=None)
