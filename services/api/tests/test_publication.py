@@ -48,7 +48,7 @@ class ForecastPublicationTests(unittest.TestCase):
         )
         self.connection.commit()
 
-    def add_candidate(self, probabilities=None):
+    def add_candidate(self, probabilities=None, *, source_checksum="checksum"):
         probabilities = probabilities or {
             "home_win": 0.55, "draw": 0.25, "away_win": 0.20,
             "most_likely_score": "2-1",
@@ -72,7 +72,7 @@ class ForecastPublicationTests(unittest.TestCase):
                 "match_date": fixture_date,
                 "source_provenance": {
                     "source_url": "https://source.example/league",
-                    "source_checksum": "checksum",
+                    "source_checksum": source_checksum,
                 },
                 "poisson": probabilities,
                 "dixon_coles": {
@@ -149,6 +149,18 @@ class ForecastPublicationTests(unittest.TestCase):
 
         self.assertTrue(result["published"])
         self.assertEqual(result["published_count"], 1)
+
+    def test_blocks_candidate_with_outdated_source_checksum(self):
+        self.add_evaluation()
+        self.add_candidate(source_checksum="outdated-checksum")
+
+        result = publish_eligible_forecasts(self.connection)
+
+        self.assertFalse(result["published"])
+        self.assertEqual(result["candidate_archive_count"], 1)
+        self.assertEqual(result["target_date_candidate_count"], 1)
+        self.assertEqual(result["source_provenance_rejected_count"], 1)
+        self.assertEqual(result["candidate_count"], 0)
 
     def test_blocks_publication_when_no_source_is_fresh(self):
         self.add_evaluation()
