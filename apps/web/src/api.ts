@@ -36,6 +36,7 @@ export async function getForecasts(): Promise<Forecast[]> {
       matchDate: item.match_date,
       kickoff: item.kickoff_time ?? null,
       competition: item.competition ?? "Competition unavailable",
+      model: item.model ?? "promoted model",
       home: item.home_team ?? "Home team",
       away: item.away_team ?? "Away team",
       homeWin: forecast.home_win,
