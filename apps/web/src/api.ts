@@ -28,9 +28,8 @@ function getPublicStatus(): Promise<PublicStatus> {
   return publicStatusRequest;
 }
 
-export async function getForecasts(): Promise<Forecast[]> {
-  const payload = await getJson<{ items: Array<Record<string, any>> }>("/api/v1/forecasts/today");
-  return (payload.items ?? []).map((item) => {
+function mapForecasts(items: Array<Record<string, any>>): Forecast[] {
+  return (items ?? []).map((item) => {
     const forecast = item.forecast ?? {};
     return {
       id: item.forecast_id ?? item.match_id,
@@ -51,6 +50,17 @@ export async function getForecasts(): Promise<Forecast[]> {
       status: "published" as const,
     };
   });
+}
+
+export async function getForecastsForDate(matchDate: string): Promise<Forecast[]> {
+  const payload = await getJson<{ items: Array<Record<string, any>> }>(
+    "/api/v1/forecasts/by-date?match_date=" + encodeURIComponent(matchDate)
+  );
+  return mapForecasts(payload.items ?? []);
+}
+
+export function invalidatePublicStatusCache(): void {
+  publicStatusRequest = null;
 }
 
 export async function getSystemStatus(): Promise<{
