@@ -54,8 +54,8 @@ The daily job performs factual ingestion, model evaluation, candidate generation
 
 ```powershell
 Invoke-RestMethod "https://football-prediction-api-70537028722.africa-south1.run.app/health"
-Invoke-RestMethod "https://football-prediction-api-70537028722.africa-south1.run.app/api/v1/forecasts/today" | ConvertTo-Json -Depth 8
-Invoke-RestMethod "https://football-prediction-api-70537028722.africa-south1.run.app/api/v1/forecasts/by-date?match_date=2026-12-29" | ConvertTo-Json -Depth 8
+Invoke-RestMethod "https://football-prediction-api-70537028722.africa-south1.run.app/api/v1/api/v1/forecasts/today" | ConvertTo-Json -Depth 8
+Invoke-RestMethod "https://football-prediction-api-70537028722.africa-south1.run.app/api/v1/api/v1/forecasts/by-date?match_date=2026-12-29" | ConvertTo-Json -Depth 8
 ```
 
 The website's date selector queries `/api/v1/forecasts/by-date?match_date=YYYY-MM-DD`. The `today` route is keyed to the forecast publication date; it is not a list of fixtures kicking off today. The by-date route is keyed to the actual match date.
