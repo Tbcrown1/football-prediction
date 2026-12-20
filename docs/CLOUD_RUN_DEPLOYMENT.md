@@ -101,8 +101,7 @@ gcloud scheduler jobs create http football-prediction-daily \
 Grant the Scheduler service account `roles/run.invoker` on the job. If the Scheduler job already exists, update it rather than creating a duplicate:
 
 ```bash
-gcloud scheduler jobs update http football-prediction-daily \\
-  --location "$REGION" --schedule "0 */3 * * *" --time-zone "Africa/Lagos"
+gcloud scheduler jobs update http football-prediction-daily --location "$REGION" --schedule "0 */3 * * *" --time-zone "Africa/Lagos"
 ```
 
 Verify the actual job URI and IAM bindings in the target project before enabling the schedule. The job refreshes factual data, reevaluates models, creates immutable candidate snapshots and invokes the existing governed publication stage. Repeated runs are idempotent for an unchanged fixture/model/date snapshot; previously published records are never overwritten.
