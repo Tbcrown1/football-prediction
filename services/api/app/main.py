@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from collections import defaultdict
 import sqlite3
 from fastapi import FastAPI, HTTPException
@@ -10,7 +10,7 @@ from app.storage import (
     connect, initialize, source_health, latest_model_evaluation, load_matches,
     latest_forecast_performance,
 )
-from app.publication import list_published_forecasts, publication_status
+from app.publication import (\n    list_published_forecasts, list_published_forecasts_for_match_date, publication_status,\n)
 from app.time_utils import forecast_calendar_date
 
 
@@ -31,7 +31,7 @@ app = FastAPI(
 )
 PUBLIC_PRODUCTION_PATHS = {
     "/health",
-    "/api/v1/forecasts/today",
+    "/api/v1/forecasts/today",\n    "/api/v1/forecasts/by-date",
     "/api/v1/public/status",
 }
 
@@ -146,6 +146,39 @@ def todays_forecasts():
             "items": items,
             "published": bool(items),
             "message": None if items else "No forecasts have passed all publication checks for today.",
+        }
+    finally:
+        connection.close()
+
+
+
+@app.get("/api/v1/forecasts/by-date")
+def forecasts_by_match_date(match_date: str):
+    """Return immutable, governed public forecasts for one fixture calendar date."""
+    try:
+        parsed_date = date.fromisoformat(match_date)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="match_date must be an ISO calendar date (YYYY-MM-DD).",
+        ) from exc
+    if parsed_date.isoformat() != match_date:
+        raise HTTPException(
+            status_code=422,
+            detail="match_date must use YYYY-MM-DD format.",
+        )
+
+    connection = connect()
+    try:
+        initialize(connection)
+        items = list_published_forecasts_for_match_date(
+            connection, match_date=match_date, limit=500
+        )
+        return {
+            "date": match_date,
+            "items": items,
+            "published": bool(items),
+            "message": None if items else "No forecasts have passed all publication checks for this match date.",
         }
     finally:
         connection.close()
