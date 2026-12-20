@@ -93,6 +93,11 @@ class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(allowed.status_code, 200)
 
+            allowed_date = await main.production_public_route_guard(
+                request_for("/api/v1/forecasts/by-date"), call_next
+            )
+            self.assertEqual(allowed_date.status_code, 200)
+
             blocked = await main.production_public_route_guard(
                 request_for("/api/v1/system/data-quality"), call_next
             )

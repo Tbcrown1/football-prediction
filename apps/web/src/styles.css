@@ -12,3 +12,16 @@
 .method-grid small{font-size:11px;line-height:1.7;color:#8195a9}
 .method-grid .method-governance{grid-column:1/-1}
 @media(max-width:650px){.method-grid{grid-template-columns:1fr}.method-grid .method-governance{grid-column:auto}}
+
+.day-picker{margin:0 0 28px;padding:18px;border:1px solid #203247;border-radius:14px;background:#0b1928}
+.week-navigation{display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:16px;color:#cbd8e5;font-size:12px;font-weight:700}
+.week-navigation button{display:grid;place-items:center;width:32px;height:32px;border:1px solid #31465c;border-radius:8px;background:#102033;color:#c8f58a;cursor:pointer}
+.weekday-list{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.weekday{display:grid;justify-items:center;gap:6px;padding:12px 5px;border:1px solid #25394e;border-radius:10px;background:#0e1d2c;color:#8296aa;cursor:pointer}
+.weekday span{font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.weekday strong{font-size:21px;color:#e8eff7}
+.weekday small{font-size:10px;color:#8296aa}
+.weekday.active{border-color:#b8f36b;background:#1a2a25;box-shadow:inset 0 0 0 1px #b8f36b}
+.weekday.active span,.weekday.active strong,.weekday.active small{color:#c8f58a}
+.refresh-note{margin:-12px 0 20px;color:#71869b;font-size:10px;text-align:right}
+@media(max-width:560px){.day-picker{padding:12px 8px}.weekday-list{gap:4px}.weekday{padding:10px 2px}.weekday span,.weekday small{font-size:9px}.weekday strong{font-size:17px}.refresh-note{text-align:left}}

@@ -88,17 +88,23 @@ Test one manual execution first:
 gcloud run jobs execute football-prediction-daily --region "$REGION" --wait
 ```
 
-Then schedule it daily (example: 04:00 UTC):
+Then schedule the existing daily pipeline every three hours (Nigeria time):
 
 ```bash
 gcloud scheduler jobs create http football-prediction-daily \
-  --location "$REGION" --schedule "0 4 * * *" --time-zone "Etc/UTC" \
+  --location "$REGION" --schedule "0 */3 * * *" --time-zone "Africa/Lagos" \
   --uri "https://run.googleapis.com/v2/projects/$PROJECT_ID/locations/$REGION/jobs/football-prediction-daily:run" \
   --http-method POST \
   --oauth-service-account "football-scheduler@$PROJECT_ID.iam.gserviceaccount.com"
 ```
 
-Grant the Scheduler service account `roles/run.invoker` on the job. Verify the actual job URI and IAM bindings in the target project before enabling the schedule.
+Grant the Scheduler service account `roles/run.invoker` on the job. If the Scheduler job already exists, update it rather than creating a duplicate:
+
+```bash
+gcloud scheduler jobs update http football-prediction-daily --location "$REGION" --schedule "0 */3 * * *" --time-zone "Africa/Lagos"
+```
+
+Verify the actual job URI and IAM bindings in the target project before enabling the schedule. The job refreshes factual data, reevaluates models, creates immutable candidate snapshots and invokes the existing governed publication stage. Repeated runs are idempotent for an unchanged fixture/model/date snapshot; previously published records are never overwritten.
 
 ## 7. Operational checks before public release
 

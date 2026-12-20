@@ -328,6 +328,45 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 10)
     )[:limit]
 
 
+
+def list_published_forecasts_for_match_date(
+    connection, *, match_date: str, limit: int = 500
+) -> list[dict[str, Any]]:
+    """Return the latest safe public forecast for each fixture on a match date."""
+    date.fromisoformat(match_date)
+    limit = max(1, min(int(limit), 500))
+    if not isinstance(connection, sqlite3.Connection):
+        query = connection.collection("published_forecasts").where(
+            "match_date", "==", match_date
+        )
+        records = [document.to_dict() for document in query.stream()]
+    else:
+        rows = connection.execute(
+            """SELECT payload_json FROM published_forecasts
+               WHERE json_extract(payload_json, '$.match_date') = ?
+               ORDER BY published_at DESC, match_id""",
+            (match_date,),
+        ).fetchall()
+        records = [json.loads(row["payload_json"]) for row in rows]
+
+    safe = _safe_public_records(records)
+    # A fixture can have immutable publications from multiple forecast dates.
+    # Show only its latest valid publication in the day view.
+    latest_by_match: dict[str, dict[str, Any]] = {}
+    for record in sorted(
+        safe, key=lambda item: str(item.get("published_at") or ""), reverse=True
+    ):
+        latest_by_match.setdefault(str(record["match_id"]), record)
+    result = list(latest_by_match.values())
+    result.sort(key=lambda item: (
+        str(item.get("kickoff_time") or "99:99"),
+        str(item.get("competition") or "").casefold(),
+        str(item.get("home_team") or "").casefold(),
+    ))
+    return result[:limit]
+
+
+
 def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Hide malformed legacy records, deduplicate versions, and reject team conflicts."""
     valid = []

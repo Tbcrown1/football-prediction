@@ -8,7 +8,7 @@ from app.forecast_archive import (
     forecast_id, initialize_archive, list_forecast_snapshots, save_forecast_snapshots,
 )
 from app.publication import (
-    initialize_publications, list_published_forecasts, publish_eligible_forecasts,
+    initialize_publications, list_published_forecasts, list_published_forecasts_for_match_date, publish_eligible_forecasts,
 )
 from app.storage import connect, initialize
 from app.time_utils import forecast_calendar_date
@@ -394,6 +394,26 @@ class ForecastPublicationTests(unittest.TestCase):
             1,
         )
 
+
+    def test_lists_latest_safe_publication_by_match_date(self):
+        self.add_evaluation()
+        candidate = self.add_candidate()
+        publish_eligible_forecasts(self.connection)
+        match_date = candidate["forecast"]["match_date"]
+
+        results = list_published_forecasts_for_match_date(
+            self.connection, match_date=match_date
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["match_id"], candidate["match_id"])
+        self.assertEqual(results[0]["match_date"], match_date)
+
+    def test_match_date_lookup_returns_empty_for_an_unpublished_date(self):
+        results = list_published_forecasts_for_match_date(
+            self.connection, match_date="2099-01-01"
+        )
+        self.assertEqual(results, [])
 
 if __name__ == "__main__":
     unittest.main()
