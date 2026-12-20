@@ -10,7 +10,9 @@ from app.storage import (
     connect, initialize, source_health, latest_model_evaluation, load_matches,
     latest_forecast_performance,
 )
-from app.publication import (\n    list_published_forecasts, list_published_forecasts_for_match_date, publication_status,\n)
+from app.publication import (
+    list_published_forecasts, list_published_forecasts_for_match_date, publication_status,
+)
 from app.time_utils import forecast_calendar_date
 
 
@@ -31,7 +33,8 @@ app = FastAPI(
 )
 PUBLIC_PRODUCTION_PATHS = {
     "/health",
-    "/api/v1/forecasts/today",\n    "/api/v1/forecasts/by-date",
+    "/api/v1/forecasts/today",
+    "/api/v1/forecasts/by-date",
     "/api/v1/public/status",
 }
 
