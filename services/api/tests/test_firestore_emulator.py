@@ -182,6 +182,37 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
         )
         self.assertIsNotNone(latest_performance["generated_at"])
 
+        # 5. Read public forecasts by fixture date through the Firestore query path.
+        from app.publication import list_published_forecasts_for_match_date
+
+        publication_id = f"emulator-publication-{unique}"
+        match_date = "2026-12-29"
+        self.db.collection("published_forecasts").document(publication_id).create({
+            "publication_id": publication_id,
+            "match_id": f"published-match-{unique}",
+            "forecast_date": "2026-12-20",
+            "published_at": "2026-12-20T12:00:00+00:00",
+            "model": "poisson",
+            "match_date": match_date,
+            "competition": "Emulator Test League",
+            "home_team": "Emulator Gamma",
+            "away_team": "Emulator Delta",
+            "forecast": {
+                "home_win": 0.5,
+                "draw": 0.25,
+                "away_win": 0.25,
+            },
+        })
+
+        published = list_published_forecasts_for_match_date(
+            self.db, match_date=match_date
+        )
+
+        self.assertTrue(any(
+            item["match_id"] == f"published-match-{unique}"
+            for item in published
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
