@@ -96,7 +96,7 @@ export default function App() {
     {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>No forecasts have been published for fixtures on {selectedDate}. New forecasts appear after they pass the publication checks; the system never invents matches.</p></div>}
 
     <section className="forecast-list">
-      {items.slice(0, 10).map((f, index) => <article className="match-card" key={f.id}>
+      {items.map((f, index) => <article className="match-card" key={f.id}>
         <div className="match-index">{String(index + 1).padStart(2, "0")}</div>
         <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(`${f.matchDate}T12:00:00`).toLocaleDateString()} <span>·</span> {f.kickoff ? f.kickoff : "Kickoff time unavailable"}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div></div>
         <div className="probabilities"><div><span>HOME</span><b>{pct(f.homeWin)}</b></div><div><span>DRAW</span><b>{pct(f.draw)}</b></div><div><span>AWAY</span><b>{pct(f.awayWin)}</b></div></div>
