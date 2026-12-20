@@ -1,13 +1,31 @@
 import { useEffect, useState } from "react";
-import { Activity, BarChart3, CalendarDays, ShieldCheck, Target, TrendingUp } from "lucide-react";
-import { getForecasts, getForecastPerformance, getSystemStatus } from "./api";
+import { Activity, BarChart3, CalendarDays, ChevronLeft, ChevronRight, ShieldCheck, Target, TrendingUp } from "lucide-react";
+import { getForecastsForDate, getForecastPerformance, getSystemStatus, invalidatePublicStatusCache } from "./api";
 import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
 
 function pct(value: number) { return `${(value * 100).toFixed(1)}%`; }
 function metric(value: number | null | undefined) { return value == null ? "—" : value.toFixed(3); }
+function nigeriaDateKey(value = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
+function shiftDate(dateKey: string, days: number) {
+  const value = new Date(dateKey + "T00:00:00Z");
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+function weekDates(dateKey: string) {
+  const value = new Date(dateKey + "T00:00:00Z");
+  value.setUTCDate(value.getUTCDate() - value.getUTCDay());
+  return Array.from({ length: 7 }, (_, index) => shiftDate(value.toISOString().slice(0, 10), index));
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function App() {
   const [items, setItems] = useState<Forecast[]>([]);
+  const [selectedDate, setSelectedDate] = useState(() => nigeriaDateKey());
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dataHealth, setDataHealth] = useState<DataHealth | null>(null);
@@ -16,17 +34,21 @@ export default function App() {
   const [performance, setPerformance] = useState<ForecastPerformance | null>(null);
 
   useEffect(() => {
-    Promise.all([getForecasts(), getSystemStatus(), getForecastPerformance()])
-      .then(([forecasts, status, report]) => {
-        setItems(forecasts);
-        setDataHealth(status.dataHealth);
-        setModelStatus(status.modelStatus);
-        setPublicationStatus(status.publication);
-        setPerformance(report);
-      })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    const load = async (refreshStatus = false) => {
+      if (refreshStatus) invalidatePublicStatusCache();
+      try {
+        const [forecasts, status, report] = await Promise.all([getForecastsForDate(selectedDate), getSystemStatus(), getForecastPerformance()]);
+        if (!active) return;
+        setItems(forecasts); setDataHealth(status.dataHealth); setModelStatus(status.modelStatus);
+        setPublicationStatus(status.publication); setPerformance(report); setError(""); setLastUpdated(new Date());
+      } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to refresh forecasts."); }
+      finally { if (active) setLoading(false); }
+    };
+    setLoading(true); void load();
+    const timer = window.setInterval(() => { void load(true); }, 5 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [selectedDate]);
 
   return <main className="shell">
     <header className="topbar">
@@ -39,7 +61,7 @@ export default function App() {
       <div className="eyebrow"><span/> INDEPENDENT FOOTBALL INTELLIGENCE</div>
       <h1>Read the game.<br/><em>Model the outcome.</em></h1>
       <p className="hero-copy">Evidence-led match forecasts built from football data, statistical models and transparent performance tracking — not copied prediction feeds.</p>
-      <div className="hero-meta"><span><CalendarDays size={15}/> DAILY FORECASTS</span><span><ShieldCheck size={15}/> MODEL-LED</span><span><Target size={15}/> UP TO 10 MATCHES</span></div>
+      <div className="hero-meta"><span><CalendarDays size={15}/> WEEKLY MATCH DAYS</span><span><ShieldCheck size={15}/> MODEL-LED</span><span><Activity size={15}/> 3-HOUR DATA CYCLE</span><span><Target size={15}/> UP TO 10 MATCHES</span></div>
     </section>
 
     <section className="system-strip" aria-label="Autonomous system status">
@@ -48,14 +70,30 @@ export default function App() {
       <div><span>TODAY'S PUBLISHED</span><strong>{publicationStatus?.published_count ?? 0} / 10</strong><small>{publicationStatus?.forecast_date ?? "Awaiting status"} · {publicationStatus?.model ?? "No published model"}</small></div>
     </section>
 
-    <section className="section-head" id="today">
-      <div><div className="eyebrow">THE DAILY BOARD</div><h2>Today's selected fixtures</h2><p>Selected from fresh fixtures with sufficient historical evidence. Scorelines are probability estimates, not certainties.</p></div>
-      <div className="count"><strong>{items.length}</strong><span> / 10 PICKS</span></div>
+    <section className="day-picker" aria-label="Choose match day">
+      <div className="week-navigation">
+        <button type="button" aria-label="Previous week" onClick={() => setSelectedDate((current) => shiftDate(current, -7))}><ChevronLeft size={17}/></button>
+        <span>{new Date(weekDates(selectedDate)[0] + "T12:00:00Z").toLocaleDateString("en-NG", { month: "long", year: "numeric", timeZone: "Africa/Lagos" })}</span>
+        <button type="button" aria-label="Next week" onClick={() => setSelectedDate((current) => shiftDate(current, 7))}><ChevronRight size={17}/></button>
+      </div>
+      <div className="weekday-list">
+        {weekDates(selectedDate).map((day, index) => (
+          <button key={day} type="button" className={selectedDate === day ? "weekday active" : "weekday"} aria-pressed={selectedDate === day} onClick={() => setSelectedDate(day)}>
+            <span>{WEEKDAYS[index].slice(0, 3)}</span><strong>{Number(day.slice(-2))}</strong>
+            <small>{new Date(day + "T12:00:00Z").toLocaleDateString("en-NG", { month: "short", timeZone: "Africa/Lagos" })}</small>
+          </button>
+        ))}
+      </div>
     </section>
+    <section className="section-head" id="today">
+      <div><div className="eyebrow">THE DAILY BOARD</div><h2>{WEEKDAYS[new Date(selectedDate + "T12:00:00Z").getUTCDay()]}, {new Date(selectedDate + "T12:00:00Z").toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" })}</h2><p>Published forecasts for fixtures scheduled on this date. Predictions are estimates, not certainties.</p></div>
+      <div className="count"><strong>{items.length}</strong><span> MATCHES</span></div>
+    </section>
+    <p className="refresh-note">{lastUpdated ? "Board checked " + lastUpdated.toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" }) + " WAT · automatically checks for updates every 5 minutes" : "Connecting to the live forecast board…"}</p>
 
     {loading && <div className="notice">Connecting to forecast service…</div>}
-    {error && <div className="notice warning">{error}. Start the API to load published forecasts.</div>}
-    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>No fixtures passed every publication check for {publicationStatus?.forecast_date ?? "today"}. The board can show up to ten when that many valid fixtures are available; it never invents matches.</p></div>}
+    {error && <div className="notice warning">{error}. Please try again shortly.</div>}
+    {!loading && !error && items.length === 0 && <div className="empty"><Target size={26}/><h3>No forecasts published yet</h3><p>No forecasts have been published for fixtures on {selectedDate}. New forecasts appear after they pass the publication checks; the system never invents matches.</p></div>}
 
     <section className="forecast-list">
       {items.slice(0, 10).map((f, index) => <article className="match-card" key={f.id}>
