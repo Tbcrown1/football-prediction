@@ -81,7 +81,7 @@ Use the same authenticated Cloud Run Jobs execution pattern as the existing dail
 
 1. Run each job once manually and inspect the structured result.
 2. Agreement job must report all three provider counts, zero provider errors, and only publish records with three distinct providers and the same score. A missing key or provider failure must result in zero publications.
-3. High-confidence job must report its calibration source, evaluated sample counts, and withheld reasons. It may correctly publish zero selections until the per-model holdout gates pass.
+3. High-confidence job must report its calibration source, evaluated sample counts, distinct target dates, and withheld reasons. Every supporting model must pass its per-outcome calibration gate using at least 300 settled samples across at least 30 distinct dates. Repeated daily snapshots of one fixture count only once in the settled-archive fallback. It may correctly publish zero selections until the gates pass.
 4. Settlement job must only settle results that match trusted completed fixtures. Unmatched or ambiguous fixtures remain pending.
 5. Verify the new GET endpoints return only the selected date, latest agreement version, and joined settlement status.
 6. Verify `/independent` on Firebase Hosting, including the 18+ entry notice, calendar shortcuts, provider attribution links, and green/red result indicators.
