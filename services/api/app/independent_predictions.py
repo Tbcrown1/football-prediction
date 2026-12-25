@@ -129,6 +129,7 @@ def evaluate_three_source_agreement(
 class HighConfidencePolicy:
     min_calibration_samples: int = 300
     min_prediction_probability: float = 0.70
+    min_individual_probability: float = 0.65
     max_expected_calibration_error: float = 0.05
     min_brier_skill_score: float = 0.01
     min_accuracy_lower_bound: float = 0.65
@@ -145,25 +146,119 @@ class HighConfidenceDecision:
     reason: str
 
 
+def _probability_vector(values: Mapping[str, Any]) -> dict[str, float] | None:
+    aliases = {"home": "home_win", "draw": "draw", "away": "away_win"}
+    result = {}
+    for short, long_name in aliases.items():
+        raw = values.get(short, values.get(long_name))
+        if not isinstance(raw, (int, float)):
+            return None
+        number = float(raw)
+        if not isfinite(number) or not 0.0 <= number <= 1.0:
+            return None
+        result[short] = number
+    if abs(sum(result.values()) - 1.0) > 0.01:
+        return None
+    return result
+
+
+def _wilson_lower_bound(successes: int, sample_count: int, z: float = 1.96) -> float:
+    if sample_count <= 0:
+        return 0.0
+    rate = successes / sample_count
+    z2 = z * z
+    denominator = 1.0 + z2 / sample_count
+    centre = rate + z2 / (2.0 * sample_count)
+    margin = z * ((rate * (1.0 - rate) / sample_count + z2 / (4.0 * sample_count * sample_count)) ** 0.5)
+    return max(0.0, (centre - margin) / denominator)
+
+
+def build_high_confidence_calibration(
+    archive_records: Iterable[Mapping[str, Any]],
+    actual_results: Mapping[str, Mapping[str, Any]],
+    *,
+    model_families: Iterable[str] = ("poisson", "dixon_coles", "elo", "ml_logistic"),
+) -> dict[str, dict[str, dict[str, float | int]]]:
+    """Build per-model, per-predicted-outcome evidence from trusted settled snapshots.
+
+    Each sample is included only when that model's highest-probability 1X2
+    outcome was the selected class. ECE, binary Brier skill and a 95% Wilson
+    accuracy lower bound are computed on that exact selected-prediction sample.
+    """
+    samples: dict[str, dict[str, list[tuple[float, int]]]] = {
+        outcome: {model: [] for model in model_families}
+        for outcome in ("home", "draw", "away")
+    }
+    for record in archive_records:
+        match_id = record.get("match_id")
+        actual_row = actual_results.get(str(match_id)) if match_id is not None else None
+        forecast = record.get("forecast")
+        if not isinstance(actual_row, Mapping) or not isinstance(forecast, Mapping):
+            continue
+        try:
+            home_goals = actual_row["home_goals"]
+            away_goals = actual_row["away_goals"]
+            if type(home_goals) is not int or type(away_goals) is not int or min(home_goals, away_goals) < 0:
+                continue
+        except (KeyError, TypeError):
+            continue
+        actual = "home" if home_goals > away_goals else "draw" if home_goals == away_goals else "away"
+        for model_name in model_families:
+            model = forecast.get(model_name)
+            if not isinstance(model, Mapping):
+                continue
+            probabilities = _probability_vector(model)
+            if probabilities is None:
+                continue
+            selected = max(probabilities, key=probabilities.get)
+            samples[selected][model_name].append((probabilities[selected], int(selected == actual)))
+
+    report: dict[str, dict[str, dict[str, float | int]]] = {}
+    for outcome, model_samples in samples.items():
+        report[outcome] = {}
+        for model_name, pairs in model_samples.items():
+            count = len(pairs)
+            if not count:
+                continue
+            successes = sum(hit for _, hit in pairs)
+            base_rate = successes / count
+            brier = sum((probability - hit) ** 2 for probability, hit in pairs) / count
+            baseline_brier = base_rate * (1.0 - base_rate)
+            calibration_error = 0.0
+            for bin_index in range(10):
+                lower, upper = bin_index / 10, (bin_index + 1) / 10
+                bucket = [
+                    (probability, hit) for probability, hit in pairs
+                    if lower <= probability < upper or (bin_index == 9 and probability == 1.0)
+                ]
+                if bucket:
+                    predicted = sum(item[0] for item in bucket) / len(bucket)
+                    observed = sum(item[1] for item in bucket) / len(bucket)
+                    calibration_error += len(bucket) / count * abs(predicted - observed)
+            report[outcome][model_name] = {
+                "sample_count": count,
+                "expected_calibration_error": calibration_error,
+                "brier_score": brier,
+                "baseline_brier_score": baseline_brier,
+                "accuracy_lower_bound": _wilson_lower_bound(successes, count),
+            }
+    return report
+
+
 def evaluate_high_confidence_candidate(
     model_probabilities: Mapping[str, Mapping[str, float]],
-    calibration: Mapping[str, Mapping[str, Any]],
+    calibration: Mapping[str, Mapping[str, Mapping[str, Any]]],
     *,
     policy: HighConfidencePolicy = HighConfidencePolicy(),
 ) -> HighConfidenceDecision:
-    """Require model consensus and independently measured out-of-sample calibration."""
+    """Require consensus and separately passing calibration evidence for every agreeing model."""
     valid: dict[str, dict[str, float]] = {}
     for model, values in model_probabilities.items():
         if not isinstance(values, Mapping):
             continue
-        if not all(isinstance(values.get(k), (int, float)) for k in ("home", "draw", "away")):
-            continue
-        numbers = {k: float(values[k]) for k in ("home", "draw", "away")}
-        if any(not 0.0 <= v <= 1.0 for v in numbers.values()):
-            continue
-        if abs(sum(numbers.values()) - 1.0) > 0.01:
-            continue
-        valid[str(model)] = numbers
+        probabilities = _probability_vector(values)
+        if probabilities is not None:
+            valid[str(model)] = probabilities
 
     if len(valid) < policy.min_model_agreement:
         return HighConfidenceDecision(False, None, None, None, (), "Insufficient valid independent model outputs.")
@@ -175,28 +270,35 @@ def evaluate_high_confidence_candidate(
         return HighConfidenceDecision(False, None, None, None, agreeing, "Models do not reach the required outcome consensus.")
 
     probability = sum(valid[model][selection] for model in agreeing) / len(agreeing)
-    evidence = calibration.get(selection, {})
-    try:
-        sample_count = int(evidence["sample_count"])
-        ece = float(evidence["expected_calibration_error"])
-        brier = float(evidence["brier_score"])
-        baseline_brier = float(evidence["baseline_brier_score"])
-        lower_bound = float(evidence["accuracy_lower_bound"])
-    except (KeyError, TypeError, ValueError):
-        return HighConfidenceDecision(False, None, None, probability, agreeing, "Out-of-sample calibration evidence is incomplete.")
+    if any(valid[model][selection] < policy.min_individual_probability for model in agreeing):
+        return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, "At least one agreeing model is below the individual probability threshold.")
 
-    if not all(isfinite(value) for value in (ece, brier, baseline_brier, lower_bound, probability)):
-        reason = "Calibration evidence contains a non-finite value."
-    elif sample_count < policy.min_calibration_samples:
-        reason = "Insufficient settled out-of-sample calibration sample."
-    elif not 0 <= ece <= policy.max_expected_calibration_error:
-        reason = "Calibration error exceeds the approved limit."
-    elif baseline_brier <= 0 or brier < 0 or brier >= baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score:
-        reason = "Brier score does not sufficiently outperform the matched baseline."
-    elif not policy.min_accuracy_lower_bound <= lower_bound <= 1:
-        reason = "Accuracy confidence bound does not meet the approved limit."
-    elif probability < policy.min_prediction_probability:
-        reason = "Consensus probability is below the approved threshold."
-    else:
-        return HighConfidenceDecision(True, "1X2", selection, probability, agreeing, "Model consensus and out-of-sample calibration gates passed.")
-    return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, reason)
+    evidence_by_model = calibration.get(selection, {})
+    for model in agreeing:
+        evidence = evidence_by_model.get(model, {}) if isinstance(evidence_by_model, Mapping) else {}
+        try:
+            sample_count = int(evidence["sample_count"])
+            ece = float(evidence["expected_calibration_error"])
+            brier = float(evidence["brier_score"])
+            baseline_brier = float(evidence["baseline_brier_score"])
+            lower_bound = float(evidence["accuracy_lower_bound"])
+        except (KeyError, TypeError, ValueError):
+            return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, f"Calibration evidence is missing for {model}.")
+
+        if not all(isfinite(value) for value in (ece, brier, baseline_brier, lower_bound)):
+            reason = f"Calibration evidence for {model} contains a non-finite value."
+        elif sample_count < policy.min_calibration_samples:
+            reason = f"{model} has insufficient settled calibration samples."
+        elif not 0 <= ece <= policy.max_expected_calibration_error:
+            reason = f"{model} calibration error exceeds the approved limit."
+        elif baseline_brier <= 0 or brier < 0 or brier >= baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score:
+            reason = f"{model} Brier score does not sufficiently outperform its matched baseline."
+        elif not policy.min_accuracy_lower_bound <= lower_bound <= 1:
+            reason = f"{model} accuracy confidence bound does not meet the approved limit."
+        else:
+            continue
+        return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, reason)
+
+    if probability < policy.min_prediction_probability:
+        return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, "Consensus probability is below the approved threshold.")
+    return HighConfidenceDecision(True, "1X2", selection, probability, agreeing, "Model consensus and per-model out-of-sample calibration gates passed.")
