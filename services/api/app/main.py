@@ -14,11 +14,16 @@ from app.publication import (
     list_published_forecasts, list_published_forecasts_for_match_date, publication_status,
 )
 from app.time_utils import forecast_calendar_date
+from app.independent_predictions.high_confidence_store import (
+    initialize_high_confidence_store,
+    list_high_confidence_publications,
+)
 
 
 class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "http://localhost:5173"
+    high_confidence_enabled: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
@@ -36,6 +41,7 @@ PUBLIC_PRODUCTION_PATHS = {
     "/api/v1/forecasts/today",
     "/api/v1/forecasts/by-date",
     "/api/v1/public/status",
+    "/api/v1/high-confidence/by-date",
 }
 
 
@@ -186,6 +192,49 @@ def forecasts_by_match_date(match_date: str):
     finally:
         connection.close()
 
+
+
+
+@app.get("/api/v1/high-confidence/by-date")
+def high_confidence_by_match_date(match_date: str):
+    """Return separately published high-confidence 1X2 selections for a fixture date."""
+    try:
+        parsed_date = date.fromisoformat(match_date)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="match_date must be an ISO calendar date (YYYY-MM-DD).",
+        ) from exc
+    if parsed_date.isoformat() != match_date:
+        raise HTTPException(
+            status_code=422,
+            detail="match_date must use YYYY-MM-DD format.",
+        )
+
+    if not settings.high_confidence_enabled:
+        return {
+            "date": match_date,
+            "enabled": False,
+            "items": [],
+            "message": "The independent high-confidence board is not enabled yet.",
+        }
+
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_high_confidence_store(connection)
+        items = list_high_confidence_publications(
+            connection, match_date=match_date, limit=500
+        )
+        return {
+            "date": match_date,
+            "enabled": True,
+            "items": items,
+            "published": bool(items),
+            "message": None if items else "No selections passed the independent high-confidence checks for this date.",
+        }
+    finally:
+        connection.close()
 
 @app.get("/api/v1/public/status")
 def public_status():
