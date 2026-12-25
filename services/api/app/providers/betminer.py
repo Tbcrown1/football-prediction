@@ -70,6 +70,7 @@ def fetch_predictions_for_date(
     timezone_name: str = "Africa/Lagos",
     timeout: int = 15,
     opener: Callable[..., Any] = urlopen,
+    target_fixtures: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch raw-model correct-score selections for a selected local calendar date."""
     target_date = date.fromisoformat(match_date)
@@ -111,6 +112,14 @@ def fetch_predictions_for_date(
         else:
             raise ProviderUnavailable("Betminer pagination limit reached before all fixtures were read.")
 
+    def normalize(value: Any) -> str:
+        return " ".join(str(value or "").casefold().split())
+
+    target_keys = None if target_fixtures is None else {
+        (normalize(row.get("competition")), normalize(row.get("match_date")),
+         normalize(row.get("home_team")), normalize(row.get("away_team")))
+        for row in target_fixtures
+    }
     output: list[dict[str, Any]] = []
     for event_id, event in events.items():
         if event.get("status") != "scheduled":
@@ -128,6 +137,10 @@ def fetch_predictions_for_date(
             continue
         names = (competition.get("name"), home.get("name"), away.get("name"))
         if not all(isinstance(name, str) and name.strip() for name in names):
+            continue
+        if target_keys is not None and (
+            normalize(names[0]), normalize(match_date), normalize(names[1]), normalize(names[2])
+        ) not in target_keys:
             continue
 
         try:
