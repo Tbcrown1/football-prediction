@@ -35,6 +35,7 @@ class IndependentSettlementTests(unittest.TestCase):
             "snapshot_id": "snapshot-1", "match_id": "openfootball-1",
             "model_version": "high-confidence-v1", "match_date": "2027-01-10",
             "created_at": "2027-01-09T10:00:00Z", "selection": "home",
+            "competition": "Premier League", "home_team": "Arsenal", "away_team": "Chelsea",
         }
         save_high_confidence_snapshot(self.db, snapshot)
         result = {
@@ -60,7 +61,8 @@ class IndependentSettlementTests(unittest.TestCase):
         save_agreement_publication(self.db, publication)
         snapshot = {"snapshot_id": "snapshot-2", "match_id": "openfootball-2",
             "model_version": "high-confidence-v1", "match_date": "2027-01-10",
-            "created_at": "2027-01-09T10:00:00Z", "selection": "away"}
+            "created_at": "2027-01-09T10:00:00Z", "selection": "away",
+            "competition": "Premier League", "home_team": "Arsenal", "away_team": "Chelsea"}
         save_high_confidence_snapshot(self.db, snapshot)
         result = {"match_id": "openfootball-2", "competition": "English Premier League",
             "match_date": "2027-01-10", "home_team": "Arsenal", "away_team": "Chelsea",
