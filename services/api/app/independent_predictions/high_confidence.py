@@ -257,8 +257,7 @@ def build_high_confidence_candidates(
             continue
 
         identity = "|".join((
-            str(match_id), forecast_date, str(snapshot.get("model_version") or "unknown"),
-            str(decision["selection"]), "high-confidence-1x2-v1",
+            str(match_id), forecast_date, "high-confidence-1x2-v1",
         ))
         publication_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
         home_team = str(snapshot.get("home_team") or "").strip()
@@ -278,6 +277,8 @@ def build_high_confidence_candidates(
             "probability": decision["probability"],
             "supporting_models": decision["supporting_models"],
             "model_version": snapshot.get("model_version"),
+            "evaluation_id": evaluation.get("evaluation_id"),
+            "evaluation_at": evaluated_at.isoformat(),
             "generated_at": snapshot.get("generated_at"),
             "published_at": current.isoformat(),
             "source_provenance": dict(provenance),
