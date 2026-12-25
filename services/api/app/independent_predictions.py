@@ -9,6 +9,7 @@ from math import isfinite
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
+from zoneinfo import ZoneInfo
 
 _SCORE_RE = re.compile(r"^(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$")
 
@@ -45,8 +46,8 @@ class FixtureIdentity:
         kickoff_utc = None
         if isinstance(kickoff_value, str) and ("T" in kickoff_value or kickoff_value.endswith("Z")):
             kickoff = _utc(kickoff_value)
-            if kickoff_value[:10] != date_value:
-                raise ValueError("Fixture kickoff date does not match match_date.")
+            if kickoff.astimezone(ZoneInfo("Africa/Lagos")).date().isoformat() != date_value:
+                raise ValueError("Fixture kickoff date does not match the Africa/Lagos match date.")
             kickoff_utc = kickoff.isoformat()
         elif require_kickoff:
             raise ValueError("Provider kickoff_time must include a timezone-aware date and time.")
