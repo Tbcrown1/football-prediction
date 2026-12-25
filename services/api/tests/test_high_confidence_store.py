@@ -39,6 +39,8 @@ class HighConfidenceStoreTests(unittest.TestCase):
             "probability": 0.78,
             "supporting_models": ["dixon_coles", "poisson"],
             "model_version": "model-v1",
+            "evaluation_id": "evaluation-1",
+            "evaluation_at": "2026-12-24T10:00:00+00:00",
             "generated_at": "2026-12-25T08:00:00+00:00",
             "published_at": "2026-12-25T09:00:00+00:00",
             "source_provenance": {
