@@ -16,7 +16,7 @@ class ThreeSourceAgreementTests(unittest.TestCase):
 
     def observations(self, scores=("3-1", "3-1", "3-1")):
         return [{**self.fixture, "kickoff_time": "2027-01-10T17:30:00Z", "provider_id": p, "predicted_score": s,
-                 "observed_at": (self.now - timedelta(minutes=10)).isoformat()} for p, s in zip(self.providers, scores)]
+                 "observed_at": (self.now - timedelta(minutes=10)).isoformat(), "provider_updated_at": "2026-12-25"} for p, s in zip(self.providers, scores)]
 
     def evaluate(self, rows=None, approved=None):
         return evaluate_three_source_agreement(self.fixture, rows if rows is not None else self.observations(),
@@ -63,6 +63,11 @@ class ThreeSourceAgreementTests(unittest.TestCase):
         after_kickoff = datetime(2027, 1, 10, 18, 0, tzinfo=timezone.utc)
         result = evaluate_three_source_agreement(self.fixture, self.observations(), approved_provider_ids=self.providers, now=after_kickoff)
         self.assertFalse(result.publishable)
+
+    def test_rejects_stale_provider_origin_update(self):
+        rows = self.observations()
+        rows[1]["provider_updated_at"] = "2026-12-23"
+        self.assertFalse(self.evaluate(rows).publishable)
 
     def test_providers_must_agree_on_kickoff_time(self):
         rows = self.observations()
