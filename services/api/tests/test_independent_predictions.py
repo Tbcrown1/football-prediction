@@ -134,6 +134,22 @@ class HighConfidenceTests(unittest.TestCase):
         }
         self.assertEqual(self.evaluate(model_evidence=evidence)["reason"], "insufficient_validated_model_evidence")
 
+    def test_future_calendar_date_can_qualify_without_fabricated_kickoff_time(self):
+        result = self.evaluate(
+            kickoff_at=None,
+            fixture_date="2026-12-26",
+            forecast_date="2026-12-25",
+        )
+        self.assertTrue(result["eligible"])
+
+    def test_same_day_without_exact_kickoff_is_rejected(self):
+        result = self.evaluate(
+            kickoff_at=None,
+            fixture_date="2026-12-25",
+            forecast_date="2026-12-25",
+        )
+        self.assertEqual(result["reason"], "match_not_upcoming")
+
     def test_stale_data_is_rejected(self):
         self.assertEqual(self.evaluate(data_fresh=False)["reason"], "stale_or_unverified_fixture_data")
 
