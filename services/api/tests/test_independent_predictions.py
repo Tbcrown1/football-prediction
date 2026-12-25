@@ -5,6 +5,7 @@ from app.independent_predictions import (
     build_high_confidence_calibration,
     evaluate_high_confidence_candidate,
     evaluate_three_source_agreement,
+    extract_holdout_high_confidence_calibration,
 )
 
 
@@ -126,6 +127,20 @@ class HighConfidenceTests(unittest.TestCase):
         self.models["ml_logistic"] = {"home": 1.2, "draw": 0, "away": 0}
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
         self.assertFalse(evaluate_high_confidence_candidate(self.models, {}).publishable)
+
+    def test_extracts_only_chronological_holdout_top_selection_evidence(self):
+        holdout = {
+            "chronological": True, "same_day_results_excluded": True, "holdout_matches": 900,
+            "models": {"poisson": {"top_selection_calibration": {"home": {
+                "sample_count": 420, "expected_calibration_error": .03,
+                "brier_score": .15, "baseline_brier_score": .17,
+                "accuracy_lower_bound": .66,
+            }}}},
+        }
+        extracted = extract_holdout_high_confidence_calibration(holdout)
+        self.assertEqual(extracted["home"]["poisson"]["sample_count"], 420)
+        holdout["same_day_results_excluded"] = False
+        self.assertEqual(extract_holdout_high_confidence_calibration(holdout), {})
 
     def test_calibration_builder_uses_only_settled_top_selection_samples(self):
         records = []
