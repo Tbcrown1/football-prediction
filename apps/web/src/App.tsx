@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, CalendarDays, ChevronLeft, ChevronRight, ShieldCheck, Target, TrendingUp } from "lucide-react";
 import { getForecastsForDate, getForecastPerformance, getSystemStatus, invalidatePublicStatusCache } from "./api";
+import HighConfidencePage from "./HighConfidencePage";
 import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
 
 function pct(value: number) { return `${(value * 100).toFixed(1)}%`; }
@@ -32,8 +33,20 @@ export default function App() {
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const [publicationStatus, setPublicationStatus] = useState<PublicationStatus | null>(null);
   const [performance, setPerformance] = useState<ForecastPerformance | null>(null);
+  const [activePage, setActivePage] = useState<"main" | "high-confidence">(
+    () => window.location.hash === "#high-confidence" ? "high-confidence" : "main"
+  );
 
   useEffect(() => {
+    const syncPage = () => {
+      setActivePage(window.location.hash === "#high-confidence" ? "high-confidence" : "main");
+    };
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, []);
+
+  useEffect(() => {
+    if (activePage !== "main") return;
     let active = true;
     const load = async (refreshStatus = false) => {
       if (refreshStatus) invalidatePublicStatusCache();
@@ -48,12 +61,14 @@ export default function App() {
     setLoading(true); void load();
     const timer = window.setInterval(() => { void load(true); }, 5 * 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [selectedDate]);
+  }, [selectedDate, activePage]);
+
+  if (activePage === "high-confidence") return <HighConfidencePage />;
 
   return <main className="shell">
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><Activity size={20}/></span> FPE<span className="brand-muted"> / ENGINE</span></a>
-      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a></nav>
+      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a><a href="#high-confidence">High confidence</a></nav>
       <span className="live-pill"><i/> AUTONOMOUS MODEL</span>
     </header>
 
