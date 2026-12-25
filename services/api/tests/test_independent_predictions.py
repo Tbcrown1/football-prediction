@@ -95,7 +95,7 @@ class HighConfidenceTests(unittest.TestCase):
             "ml_logistic": {"home": .71, "draw": .18, "away": .11},
         }
         self.calibration = {"home": {
-            model: {"sample_count": 500, "expected_calibration_error": .03,
+            model: {"sample_count": 500, "distinct_match_dates": 60, "expected_calibration_error": .03,
                     "brier_score": .56, "baseline_brier_score": .60,
                     "accuracy_lower_bound": .68, "probability_threshold": .65}
             for model in self.models
@@ -135,7 +135,7 @@ class HighConfidenceTests(unittest.TestCase):
 
     def test_extracts_only_chronological_holdout_top_selection_evidence(self):
         holdout = {
-            "chronological": True, "same_day_results_excluded": True, "holdout_matches": 900,
+            "chronological": True, "same_day_results_excluded": True, "holdout_matches": 900, "holdout_unique_dates": 60,
             "models": {"poisson": {"top_selection_calibration": {"home": {
                 "sample_count": 420, "expected_calibration_error": .03,
                 "brier_score": .15, "baseline_brier_score": .17,
@@ -145,6 +145,9 @@ class HighConfidenceTests(unittest.TestCase):
         extracted = extract_holdout_high_confidence_calibration(holdout)
         self.assertEqual(extracted["home"]["poisson"]["sample_count"], 420)
         holdout["same_day_results_excluded"] = False
+        self.assertEqual(extract_holdout_high_confidence_calibration(holdout), {})
+        holdout["same_day_results_excluded"] = True
+        holdout["holdout_unique_dates"] = 29
         self.assertEqual(extract_holdout_high_confidence_calibration(holdout), {})
 
     def test_calibration_builder_counts_only_latest_snapshot_per_fixture(self):
@@ -164,7 +167,7 @@ class HighConfidenceTests(unittest.TestCase):
         ]
         report = build_high_confidence_calibration(
             records,
-            {"repeated-fixture": {"home_goals": 2, "away_goals": 0}},
+            {"repeated-fixture": {"match_date": "2026-12-24", "home_goals": 2, "away_goals": 0}},
             model_families=("poisson",),
         )
         self.assertEqual(report["away"]["poisson"]["sample_count"], 1)
@@ -180,16 +183,20 @@ class HighConfidenceTests(unittest.TestCase):
             match_id = f"fixture-{index}"
             probabilities = {"home_win": confidence, "draw": (1-confidence)/2, "away_win": (1-confidence)/2}
             records.append({"match_id": match_id, "forecast": {name: probabilities for name in model_names}})
-            actual[match_id] = {"home_goals": 2, "away_goals": 0} if hit else {"home_goals": 0, "away_goals": 1}
+            match_date = (datetime(2025, 1, 1) + timedelta(days=index % 60)).date().isoformat()
+            actual[match_id] = {"match_date": match_date, "home_goals": 2, "away_goals": 0} if hit else {"match_date": match_date, "home_goals": 0, "away_goals": 1}
 
         report = build_high_confidence_calibration(records, actual)
         evidence = report["home"]["poisson"]
         self.assertEqual(evidence["sample_count"], 300)
+        self.assertEqual(evidence["distinct_match_dates"], 60)
         self.assertLessEqual(evidence["expected_calibration_error"], 0.001)
         self.assertGreater(evidence["baseline_brier_score"], evidence["brier_score"])
         self.assertGreaterEqual(evidence["accuracy_lower_bound"], .65)
         decision = evaluate_high_confidence_candidate(self.models, report)
         self.assertTrue(decision.publishable)
+        report["home"]["poisson"]["distinct_match_dates"] = 29
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, report).publishable)
 
 
 if __name__ == "__main__":
