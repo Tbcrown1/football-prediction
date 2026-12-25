@@ -195,9 +195,18 @@ class ForecastingTests(unittest.TestCase):
                     home, away, day % 3, (day // 2) % 3
                 ))
                 day += 1
-        report = chronological_holdout_backtest(
-            fixtures, min_team_matches=2, train_fraction=0.7, calibration_bins=5
-        )
+        from unittest.mock import patch
+        high_probability = {"home_win": .80, "draw": .12, "away_win": .08}
+        model_forecast = {
+            "poisson": high_probability,
+            "dixon_coles": high_probability,
+            "elo": high_probability,
+        }
+        with patch("app.forecasting.forecast_fixture", return_value=model_forecast), \
+             patch("app.forecasting.ml_probabilities", return_value=high_probability):
+            report = chronological_holdout_backtest(
+                fixtures, min_team_matches=2, train_fraction=0.7, calibration_bins=5
+            )
         self.assertTrue(report["chronological"])
         self.assertTrue(report["same_day_results_excluded"])
         self.assertGreater(report["holdout_matches"], 0)
