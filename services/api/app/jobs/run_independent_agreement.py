@@ -79,7 +79,8 @@ def collect_and_publish(
             exactscore_rows = fetch_exactscore_ai(
                 match_date, now=now, timezone_name=timezone_name,
             )
-            observations.extend(exactscore_rows)
+            canonical_keys = {_fixture_key(row) for row in api_dados_rows}
+            observations.extend(row for row in exactscore_rows if _fixture_key(row) in canonical_keys)
         except Exception as exc:
             provider_errors["exactscore_ai"] = f"{type(exc).__name__}: {exc}"
 
