@@ -266,6 +266,7 @@ def build_high_confidence_calibration(
                 "brier_score": brier,
                 "baseline_brier_score": baseline_brier,
                 "accuracy_lower_bound": _wilson_lower_bound(successes, count),
+                "probability_threshold": HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY,
             }
     return report
 
