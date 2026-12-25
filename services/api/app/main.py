@@ -249,7 +249,13 @@ def independent_high_confidence_by_date(match_date: str):
     try:
         initialize(connection)
         initialize_independent_storage(connection)
-        items = list_high_confidence_snapshots(connection, target_date)
+        all_snapshots = list_high_confidence_snapshots(connection, target_date)
+        latest_by_match = {}
+        for item in all_snapshots:
+            key = str(item.get("match_id") or "")
+            if key and (key not in latest_by_match or str(item.get("created_at", "")) > str(latest_by_match[key].get("created_at", ""))):
+                latest_by_match[key] = item
+        items = list(latest_by_match.values())
         settlements = list_independent_settlements(connection, target_date, "high_confidence")
         latest_settlement = {}
         for settlement in settlements:
