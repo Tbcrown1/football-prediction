@@ -6,7 +6,7 @@ This feature is separate from the existing governed forecast board.
 
 - Publish only a unanimous exact score from exactly three distinct approved providers.
 - Each provider must have documented permission for automated API access and exact-score output. Public webpage visibility alone is not authorization.
-- Match identity is strict: competition, ISO date, home team and away team. Normalization is limited to case and whitespace; aliases require a separately reviewed mapping table.
+- Match identity is strict: competition, ISO date, timezone-aware kickoff, home team and away team. Missing kickoff time or an already-started fixture blocks publication. Normalization is limited to case and whitespace; aliases require a separately reviewed mapping table.
 - Missing, stale, future-dated, duplicate, mismatched or dissenting observations block publication.
 - Published records must be append-only and immutable. Corrections require a new version/event, never an overwrite.
 - This initial layer contains pure validation rules only. It does not fetch provider data, store predictions, publish results or enable scraping.
