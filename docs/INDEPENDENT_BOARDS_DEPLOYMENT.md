@@ -1,0 +1,70 @@
+# Independent prediction boards — production deployment
+
+This document is a deployment checklist, not approval to deploy. The original public forecast service and daily job must remain unchanged.
+
+## Preconditions
+
+1. Merge the independent-board pull request only after all GitHub Actions checks pass, including the Firestore emulator test.
+2. Run the provider smoke tests from Cloud Run using the official APIs and confirm that each provider returns valid, timezone-aware fixtures for the same selected date.
+3. Confirm the selected paid plans and commercial display/storage rights:
+   - API Dados Futebol ULTRA or MEGA.
+   - Betminer Ultra (commercial apps/sites).
+   - ExactScore AI attribution link and 18+ page notice.
+4. Create the two RapidAPI secrets in Google Secret Manager. Never commit keys or paste them into GitHub source.
+5. Provision and test the external HTTPS load balancer and Cloud Armor rate controls required by `docs/READINESS_AUDIT.md` before exposing the new public API endpoints. Do not change Cloud Run ingress or remove public invocation until the load balancer is fully working.
+
+## Secret Manager
+
+Create these secret names in project `football-prediction-2026`:
+
+- `api-dados-rapidapi-key`
+- `betminer-rapidapi-key`
+
+Add secret versions from protected local files and remove those temporary files immediately after upload. Grant the existing Cloud Run service account `football-prediction-api@football-prediction-2026.iam.gserviceaccount.com` the `roles/secretmanager.secretAccessor` role on these two secrets only.
+
+The agreement job reads:
+- `API_DADOS_RAPIDAPI_KEY`
+- `BETMINER_RAPIDAPI_KEY`
+- `INDEPENDENT_BOARD_TIMEZONE` (default `Africa/Lagos`)
+
+No secret is required for ExactScore AI.
+
+## Separate Cloud Run Jobs
+
+Use the same reviewed API image as the existing daily job, in `africa-south1`, with the existing dedicated service account, 1 CPU, 1 GiB memory, one task, and a 60-minute task timeout. Do not modify `football-prediction-daily`.
+
+Create these separate jobs:
+
+| Job | Entrypoint | Purpose |
+|---|---|---|
+| `football-prediction-agreement` | `python -m app.jobs.run_independent_agreement` | Fetch the next seven local dates and publish only unanimous 3/3 exact scores. Requires the two Secret Manager keys. |
+| `football-prediction-high-confidence` | `python -m app.jobs.generate_high_confidence` | Generate internal 1X2 candidates using walk-forward holdout calibration and independent publication gates. |
+| `football-prediction-independent-settlement` | `python -m app.jobs.settle_independent_predictions` | Append separate result events for completed fixtures using fresh, conflict-filtered OpenFootball results. |
+
+The three jobs write only to the independent collections/tables. They do not call or update the original publication workflow.
+
+## Cloud Scheduler cadence
+
+Create separate triggers in the supported scheduler region `europe-west1`, timezone `Africa/Lagos`:
+
+| Trigger | Schedule | Reason |
+|---|---|---|
+| `football-prediction-agreement-trigger` | `45 0,12 * * *` | Twice-daily seven-day collection. This keeps estimated API Dados usage below its monthly quota; do not change to every three hours without measuring usage. |
+| `football-prediction-high-confidence-trigger` | `15 */3 * * *` | Runs after the existing three-hour ingestion/evaluation job. |
+| `football-prediction-independent-settlement-trigger` | `30 */3 * * *` | Checks completed results after ingestion. |
+
+Use the same authenticated Cloud Run Jobs execution pattern as the existing daily trigger. Give the Scheduler service account only the permission needed to execute these three jobs.
+
+## Verification after deployment
+
+1. Run each job once manually and inspect the structured result.
+2. Agreement job must report all three provider counts, zero provider errors, and only publish records with three distinct providers and the same score. A missing key or provider failure must result in zero publications.
+3. High-confidence job must report its calibration source, evaluated sample counts, and withheld reasons. It may correctly publish zero selections until the per-model holdout gates pass.
+4. Settlement job must only settle results that match trusted completed fixtures. Unmatched or ambiguous fixtures remain pending.
+5. Verify the new GET endpoints return only the selected date, latest agreement version, and joined settlement status.
+6. Verify `/independent` on Firebase Hosting, including the 18+ entry notice, calendar shortcuts, provider attribution links, and green/red result indicators.
+7. Confirm the original forecast page, existing daily job, three-hour scheduler, and original forecast archive are unchanged.
+
+## Rollback
+
+Disable only the three new Scheduler triggers and the three new Cloud Run Jobs. Do not roll back or delete the original API service, forecast collections, or daily job. The independent collections are isolated and can remain archived for audit.
