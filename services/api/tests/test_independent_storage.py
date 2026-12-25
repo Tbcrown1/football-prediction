@@ -189,6 +189,76 @@ class IndependentStorageTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_public_independent_endpoints_expose_only_display_fields(self):
+        from unittest.mock import patch
+        import app.main as main
+
+        agreement_db = sqlite3.connect(":memory:")
+        agreement_db.row_factory = sqlite3.Row
+        initialize_independent_storage(agreement_db)
+        publication = {
+            "match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+            "version": 1,
+            "published_at": "2027-01-09T10:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "kickoff_time": "2027-01-10T17:30:00Z",
+            "agreed_score": "3-1",
+            "publication_status": "published",
+            "providers": [{
+                "provider_id": "api_dados",
+                "provider_prediction_id": "private-prediction-id",
+                "provider_fixture_id": "private-fixture-id",
+                "predicted_score": "3-1",
+                "source_url": "https://private-source.test",
+                "attribution_url": "https://public-provider.test",
+            }],
+        }
+        save_agreement_publication(agreement_db, publication)
+        try:
+            with patch("app.main.connect", return_value=agreement_db):
+                agreement_response = main.independent_agreement_by_date("2027-01-10")
+            provider = agreement_response["items"][0]["providers"][0]
+            self.assertEqual(
+                set(provider),
+                {"provider_id", "predicted_score", "attribution_url"},
+            )
+            self.assertNotIn("fixture_key", agreement_response["items"][0])
+        finally:
+            agreement_db.close()
+
+        confidence_db = sqlite3.connect(":memory:")
+        confidence_db.row_factory = sqlite3.Row
+        initialize_independent_storage(confidence_db)
+        save_high_confidence_snapshot(confidence_db, {
+            "match_id": "fixture-private-id",
+            "model_version": "high-confidence-v1",
+            "match_date": "2027-01-10",
+            "created_at": "2027-01-09T10:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "kickoff_time": "2027-01-10T17:30:00Z",
+            "selection": "home",
+            "probability": .76,
+            "agreeing_models": ["poisson", "elo", "ml_logistic"],
+            "model_probabilities": {"poisson": {"home": .8}},
+            "calibration_evidence": {"private": "diagnostics"},
+            "source_checksum": "private-checksum",
+        })
+        try:
+            with patch("app.main.connect", return_value=confidence_db):
+                confidence_response = main.independent_high_confidence_by_date("2027-01-10")
+            item = confidence_response["items"][0]
+            self.assertEqual(item["selection"], "home")
+            self.assertNotIn("model_probabilities", item)
+            self.assertNotIn("calibration_evidence", item)
+            self.assertNotIn("source_checksum", item)
+        finally:
+            confidence_db.close()
+
     def test_rejects_invalid_provider_provenance(self):
         invalid = {**self.observation, "provider_prediction_id": ""}
         with self.assertRaises(ValueError):
