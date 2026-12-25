@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Activity, BarChart3, CalendarDays, ChevronLeft, ChevronRight, ShieldCheck, Target, TrendingUp } from "lucide-react";
+import IndependentBoards from "./IndependentBoards";
 import { getForecastsForDate, getForecastPerformance, getSystemStatus, invalidatePublicStatusCache } from "./api";
 import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
 
@@ -22,7 +23,7 @@ function weekDates(dateKey: string) {
 }
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export default function App() {
+function MainWebsite() {
   const [items, setItems] = useState<Forecast[]>([]);
   const [selectedDate, setSelectedDate] = useState(() => nigeriaDateKey());
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -53,7 +54,7 @@ export default function App() {
   return <main className="shell">
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><Activity size={20}/></span> FPE<span className="brand-muted"> / ENGINE</span></a>
-      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a></nav>
+      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a><a href="/independent">Independent boards</a></nav>
       <span className="live-pill"><i/> AUTONOMOUS MODEL</span>
     </header>
 
@@ -173,4 +174,9 @@ export default function App() {
     </section>
     <footer id="history"><span>FOOTBALL PREDICTION ENGINE</span><span>Forecasts are estimates · No guaranteed outcomes</span></footer>
   </main>;
+}
+
+
+export default function App() {
+  return window.location.pathname === "/independent" ? <IndependentBoards /> : <MainWebsite />;
 }
