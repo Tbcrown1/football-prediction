@@ -14,19 +14,40 @@ DEFAULT_POLICY = {
 }
 
 
+def _window_passes(evidence: Mapping, rules: Mapping) -> bool:
+    """Require each chronological window to beat its own matched baseline."""
+    try:
+        count = int(evidence["evaluated_matches"])
+        dates = int(evidence["evaluated_unique_dates"])
+        brier = float(evidence["brier_score"])
+        baseline_brier = float(evidence["baseline_brier_score"])
+        log_loss = float(evidence["log_loss"])
+        baseline_log_loss = float(evidence["baseline_log_loss"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    metrics = (brier, baseline_brier, log_loss, baseline_log_loss)
+    if count < int(rules["minimum_evaluated_matches"]):
+        return False
+    if dates < int(rules["minimum_distinct_dates"]):
+        return False
+    if any(not isfinite(value) or value < 0 for value in metrics):
+        return False
+    return brier < baseline_brier and log_loss <= baseline_log_loss
+
+
 def evaluate_high_confidence_candidate(
     model_probabilities: Mapping[str, Mapping[str, float]],
-    model_evidence: Mapping[str, Mapping[str, float | int]],
+    model_evidence: Mapping[str, Mapping[str, Mapping]],
     *,
     kickoff_at: str,
     data_fresh: bool,
     now: datetime | None = None,
     policy: Mapping[str, float | int] | None = None,
 ) -> dict:
-    """Qualify only a shared outcome backed by independently evaluated models.
+    """Qualify a shared outcome backed by both rolling and holdout evidence.
 
-    Each model maps outcome labels (such as home_win) to probabilities. Evidence
-    is market-specific and must include sample counts and matched-baseline metrics.
+    Each model maps market outcome labels to a probability distribution. Its
+    evidence must contain independent rolling and holdout chronological reports.
     """
     rules = {**DEFAULT_POLICY, **(policy or {})}
     if not data_fresh:
@@ -67,34 +88,23 @@ def evaluate_high_confidence_candidate(
         return {"eligible": False, "reason": "probability_below_threshold"}
 
     supporting_models = []
-    for model, selection, probability in selected:
+    for model, _, _ in selected:
         evidence = model_evidence.get(model)
         if not isinstance(evidence, Mapping):
             continue
-        try:
-            count = int(evidence["evaluated_matches"])
-            dates = int(evidence["distinct_match_dates"])
-            brier = float(evidence["brier_score"])
-            baseline_brier = float(evidence["baseline_brier_score"])
-            log_loss = float(evidence["log_loss"])
-            baseline_log_loss = float(evidence["baseline_log_loss"])
-        except (KeyError, TypeError, ValueError):
+        rolling = evidence.get("rolling")
+        holdout = evidence.get("holdout")
+        if not isinstance(rolling, Mapping) or not isinstance(holdout, Mapping):
             continue
-        metrics = (brier, baseline_brier, log_loss, baseline_log_loss)
-        if count < int(rules["minimum_evaluated_matches"]) or dates < int(rules["minimum_distinct_dates"]):
-            continue
-        if any(not isfinite(value) or value < 0 for value in metrics):
-            continue
-        if brier >= baseline_brier or log_loss > baseline_log_loss:
-            continue
-        supporting_models.append(model)
+        if _window_passes(rolling, rules) and _window_passes(holdout, rules):
+            supporting_models.append(model)
 
     if len(supporting_models) < int(rules["minimum_models"]):
         return {"eligible": False, "reason": "insufficient_validated_model_evidence"}
     supporting_probabilities = [p for model, _, p in selected if model in supporting_models]
     return {
         "eligible": True,
-        "reason": "independent_models_agree_with_validated_market_performance",
+        "reason": "independent_models_agree_with_rolling_and_holdout_evidence",
         "selection": next(iter(selections)),
         "probability": min(supporting_probabilities),
         "supporting_models": sorted(supporting_models),
