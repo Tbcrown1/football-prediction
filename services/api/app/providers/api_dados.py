@@ -159,7 +159,7 @@ def fetch_predictions_for_date(
             "predicted_score_probability": float(best["probability"]),
             "observed_at": observed_at,
             "provider_updated_at": computed_at,
-            "source_url": f"https://www.apidadosfutebol.com/en-us/docs/predictions",
+            "source_url": "https://www.apidadosfutebol.com/en-gb/solutions/football-predictions-api",
             "attribution_url": "https://www.apidadosfutebol.com/en-us",
         })
     return output
