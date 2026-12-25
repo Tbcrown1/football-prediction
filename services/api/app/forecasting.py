@@ -13,8 +13,9 @@ from app.models.poisson import (
 )
 from app.models.dixon_coles import apply_correction
 from app.models.elo import outcome_probabilities as elo_outcome_probabilities
-TOP_SELECTION_CALIBRATION_PROBABILITY_FLOOR = 0.65
 from app.models.ml_outcome import fit_model as fit_ml_model, predict_probabilities as ml_probabilities
+
+TOP_SELECTION_CALIBRATION_PROBABILITY_FLOOR = 0.65
 
 
 def _value(row: Any, key: str):
