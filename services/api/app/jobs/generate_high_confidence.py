@@ -200,9 +200,11 @@ def run(*, forecast_date: str | None = None, limit: int = 100) -> dict[str, Any]
             calibration_source=calibration_source,
             calibration_evaluated_at=calibration_evaluated_at,
         )
-        inserted = sum(
+        snapshots = report.pop("snapshots")
+        dry_run = os.getenv("INDEPENDENT_BOARDS_DRY_RUN", "false").strip().lower() == "true"
+        inserted = 0 if dry_run else sum(
             int(save_high_confidence_snapshot(connection, snapshot))
-            for snapshot in report.pop("snapshots")
+            for snapshot in snapshots
         )
         return {
             "forecast_date": target_date,
@@ -210,6 +212,8 @@ def run(*, forecast_date: str | None = None, limit: int = 100) -> dict[str, Any]
             "fixture_data_quality": data_quality,
             **report,
             "new_snapshots_inserted": inserted,
+            "would_insert_in_dry_run": len(snapshots) if dry_run else None,
+            "dry_run": dry_run,
             "publication_stage": "separate_high_confidence_archive",
             "note": "No candidate is published without independent model consensus and per-model settled calibration evidence.",
         }
