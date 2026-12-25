@@ -1,0 +1,67 @@
+import sqlite3
+import unittest
+
+from app.independent_storage import (
+    initialize_independent_storage,
+    list_agreement_observations,
+    list_agreement_publications,
+    list_high_confidence_snapshots,
+    save_agreement_observations,
+    save_agreement_publication,
+    save_high_confidence_snapshot,
+)
+
+
+class IndependentStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        initialize_independent_storage(self.connection)
+        self.observation = {
+            "provider_id": "exactscore_ai",
+            "provider_prediction_id": "prediction-123",
+            "competition": "Premier League",
+            "match_date": "2027-01-10",
+            "kickoff_time": "2027-01-10T17:30:00Z",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "predicted_score": "3-1",
+            "observed_at": "2026-12-25T09:00:00+00:00",
+        }
+
+    def tearDown(self):
+        self.connection.close()
+
+    def test_observations_are_append_only_and_idempotent(self):
+        self.assertEqual(save_agreement_observations(self.connection, [self.observation]), 1)
+        self.assertEqual(save_agreement_observations(self.connection, [self.observation]), 0)
+        self.assertEqual(len(list_agreement_observations(self.connection, "2027-01-10")), 1)
+
+    def test_publications_preserve_versions_without_overwrite(self):
+        first = {"match_date": "2027-01-10", "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+                 "version": 1, "published_at": "2026-12-25T09:00:00Z", "agreed_score": "3-1"}
+        second = {**first, "version": 2, "published_at": "2026-12-25T10:00:00Z", "agreed_score": "2-1"}
+        self.assertTrue(save_agreement_publication(self.connection, first))
+        self.assertFalse(save_agreement_publication(self.connection, first))
+        self.assertTrue(save_agreement_publication(self.connection, second))
+        rows = list_agreement_publications(self.connection, "2027-01-10")
+        self.assertEqual({row["agreed_score"] for row in rows}, {"3-1", "2-1"})
+
+    def test_high_confidence_snapshots_are_separate_and_immutable(self):
+        snapshot = {"match_id": "fixture-1", "model_version": "high-confidence-v1",
+                    "match_date": "2027-01-10", "created_at": "2026-12-25T09:00:00Z",
+                    "selection": "home", "probability": .76}
+        self.assertTrue(save_high_confidence_snapshot(self.connection, snapshot))
+        self.assertFalse(save_high_confidence_snapshot(self.connection, snapshot))
+        rows = list_high_confidence_snapshots(self.connection, "2027-01-10")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["selection"], "home")
+
+    def test_rejects_invalid_provider_provenance(self):
+        invalid = {**self.observation, "provider_prediction_id": ""}
+        with self.assertRaises(ValueError):
+            save_agreement_observations(self.connection, [invalid])
+
+
+if __name__ == "__main__":
+    unittest.main()
