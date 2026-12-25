@@ -76,6 +76,8 @@ def settle_for_date(
     agreements = list_agreement_publications(connection, match_date)
     latest_agreements: dict[str, Mapping[str, Any]] = {}
     for item in agreements:
+        if item.get("publication_status", "published") == "withdrawn":
+            continue
         key = str(item.get("fixture_key") or "")
         if key and (key not in latest_agreements or int(item.get("version", 0)) > int(latest_agreements[key].get("version", 0))):
             latest_agreements[key] = item
