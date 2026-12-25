@@ -213,6 +213,63 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
             for item in published
         ))
 
+        # 6. Store and settle an independent high-confidence publication.
+        from app.independent_predictions.high_confidence_store import (
+            initialize_high_confidence_store,
+            save_high_confidence_publications,
+            settle_high_confidence_publications,
+            list_high_confidence_publications,
+        )
+
+        initialize_high_confidence_store(self.db)
+        high_confidence_match_id = f"high-confidence-match-{unique}"
+        high_confidence_publication_id = f"high-confidence-publication-{unique}"
+        high_confidence_record = {
+            "publication_id": high_confidence_publication_id,
+            "match_id": high_confidence_match_id,
+            "forecast_date": "2026-12-25",
+            "match_date": "2026-12-26",
+            "kickoff_time": "15:00",
+            "competition": "Emulator Test League",
+            "home_team": "Emulator Epsilon",
+            "away_team": "Emulator Zeta",
+            "selection": "home_win",
+            "probability": 0.78,
+            "supporting_models": ["dixon_coles", "poisson"],
+            "model_version": "emulator-test-v1",
+            "generated_at": "2026-12-25T08:00:00+00:00",
+            "published_at": "2026-12-25T09:00:00+00:00",
+            "source_provenance": {"source_url": source_url, "source_checksum": "checksum-v1"},
+            "publication_status": "candidate",
+        }
+        self.assertEqual(
+            save_high_confidence_publications(self.db, [high_confidence_record]), 1
+        )
+        self.assertEqual(
+            save_high_confidence_publications(self.db, [high_confidence_record]), 0
+        )
+        settled_count = settle_high_confidence_publications(
+            self.db,
+            [{
+                "match_id": high_confidence_match_id,
+                "match_date": "2026-12-26",
+                "competition": "Emulator Test League",
+                "home_team": "Emulator Epsilon",
+                "away_team": "Emulator Zeta",
+                "home_goals": 2,
+                "away_goals": 0,
+            }],
+        )
+        self.assertEqual(settled_count, 1)
+        high_confidence_board = list_high_confidence_publications(
+            self.db, match_date="2026-12-26"
+        )
+        self.assertTrue(any(
+            item["publication_id"] == high_confidence_publication_id
+            and item["settlement_status"] == "correct"
+            for item in high_confidence_board
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
