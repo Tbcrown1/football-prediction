@@ -174,7 +174,7 @@ def collect_and_publish(
 def run(*, match_date: str | None = None, days_ahead: int = 7) -> dict[str, Any]:
     if os.getenv("INDEPENDENT_BOARDS_ENABLED", "false").strip().lower() != "true":
         return {"enabled": False, "message": "Independent boards are disabled; no provider calls or writes were made."}
-    timezone_name = os.getenv("INDEPENDENT_BOARD_TIMEZONE", DEFAULT_TIMEZONE)
+    timezone_name = DEFAULT_TIMEZONE
     zone = ZoneInfo(timezone_name)
     now = datetime.now(timezone.utc)
     if match_date:
