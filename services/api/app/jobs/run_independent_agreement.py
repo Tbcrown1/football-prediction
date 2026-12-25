@@ -55,16 +55,33 @@ def collect_and_publish(
 
     observations: list[dict[str, Any]] = []
     provider_errors: dict[str, str] = {}
-    providers = (
-        ("api_dados", lambda: fetch_api_dados(match_date, api_key=api_dados_key, now=now, timezone_name=timezone_name)),
-        ("betminer", lambda: fetch_betminer(match_date, api_key=betminer_key, now=now, timezone_name=timezone_name)),
-        ("exactscore_ai", lambda: fetch_exactscore_ai(match_date, now=now, timezone_name=timezone_name)),
-    )
-    for provider_id, fetch in providers:
+    api_dados_rows: list[dict[str, Any]] = []
+    try:
+        api_dados_rows = fetch_api_dados(
+            match_date, api_key=api_dados_key, now=now, timezone_name=timezone_name,
+        )
+        observations.extend(api_dados_rows)
+    except Exception as exc:
+        provider_errors["api_dados"] = f"{type(exc).__name__}: {exc}"
+
+    # Betminer prediction calls are restricted to fixtures already returned by
+    # API Dados. This bounds RapidAPI usage and avoids querying unrelated events.
+    if api_dados_rows and "api_dados" not in provider_errors:
         try:
-            observations.extend(fetch())
+            betminer_rows = fetch_betminer(
+                match_date, api_key=betminer_key, now=now, timezone_name=timezone_name,
+                target_fixtures=api_dados_rows,
+            )
+            observations.extend(betminer_rows)
         except Exception as exc:
-            provider_errors[provider_id] = f"{type(exc).__name__}: {exc}"
+            provider_errors["betminer"] = f"{type(exc).__name__}: {exc}"
+        try:
+            exactscore_rows = fetch_exactscore_ai(
+                match_date, now=now, timezone_name=timezone_name,
+            )
+            observations.extend(exactscore_rows)
+        except Exception as exc:
+            provider_errors["exactscore_ai"] = f"{type(exc).__name__}: {exc}"
 
     stored = save_agreement_observations(connection, observations) if observations else 0
     if provider_errors:
