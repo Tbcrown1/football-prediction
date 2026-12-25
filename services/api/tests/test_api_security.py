@@ -31,6 +31,22 @@ class ApiSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.status_code, 503)
         self.assertTrue(connection.closed)
 
+    def test_high_confidence_public_route_is_safely_disabled_by_default(self):
+        from fastapi import HTTPException
+        import app.main as main
+
+        original = main.settings.high_confidence_enabled
+        try:
+            main.settings.high_confidence_enabled = False
+            response = main.high_confidence_by_match_date("2026-12-26")
+            self.assertFalse(response["enabled"])
+            self.assertEqual(response["items"], [])
+            with self.assertRaises(HTTPException) as raised:
+                main.high_confidence_by_match_date("not-a-date")
+            self.assertEqual(raised.exception.status_code, 422)
+        finally:
+            main.settings.high_confidence_enabled = original
+
     def test_storage_readiness_checks_sqlite_and_firestore(self):
         import app.main as main
 
