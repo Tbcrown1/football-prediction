@@ -1,27 +1,21 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from app.independent_predictions import (
-    evaluate_high_confidence_candidate,
-    evaluate_three_source_agreement,
-)
+from app.independent_predictions import evaluate_high_confidence_candidate, evaluate_three_source_agreement
 
 
 class ThreeSourceAgreementTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = {"competition": "Premier League", "match_date": "2027-01-10",
-                        "home_team": "Arsenal", "away_team": "Chelsea"}
+        self.fixture = {"competition": "Premier League", "match_date": "2027-01-10", "home_team": "Arsenal", "away_team": "Chelsea"}
         self.now = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
         self.providers = ("provider-a", "provider-b", "provider-c")
 
     def observations(self, scores=("3-1", "3-1", "3-1")):
-        return [{**self.fixture, "provider_id": provider, "predicted_score": score,
-                 "observed_at": (self.now - timedelta(minutes=10)).isoformat()}
-                for provider, score in zip(self.providers, scores)]
+        return [{**self.fixture, "provider_id": p, "predicted_score": s,
+                 "observed_at": (self.now - timedelta(minutes=10)).isoformat()} for p, s in zip(self.providers, scores)]
 
     def evaluate(self, rows=None, approved=None):
-        return evaluate_three_source_agreement(
-            self.fixture, rows if rows is not None else self.observations(),
+        return evaluate_three_source_agreement(self.fixture, rows if rows is not None else self.observations(),
             approved_provider_ids=approved or self.providers, now=self.now)
 
     def test_unanimous_score_is_eligible(self):
@@ -75,7 +69,7 @@ class HighConfidenceTests(unittest.TestCase):
             "ml_logistic": {"home": .71, "draw": .18, "away": .11},
         }
         self.calibration = {"home": {"sample_count": 500, "expected_calibration_error": .03,
-                                     "brier_score": .16, "accuracy_lower_bound": .68}}
+            "brier_score": .56, "baseline_brier_score": .60, "accuracy_lower_bound": .68}}
 
     def test_consensus_with_valid_calibration_passes(self):
         result = evaluate_high_confidence_candidate(self.models, self.calibration)
@@ -90,7 +84,11 @@ class HighConfidenceTests(unittest.TestCase):
         self.calibration["home"]["expected_calibration_error"] = .09
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
 
-    def test_model_disagreement_invalid_probabilities_and_missing_evidence_fail(self):
+    def test_brier_must_beat_matched_baseline(self):
+        self.calibration["home"]["brier_score"] = .60
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+
+    def test_disagreement_invalid_probabilities_and_missing_evidence_fail(self):
         self.models["ml_logistic"] = {"home": .1, "draw": .2, "away": .7}
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
         self.models["ml_logistic"] = {"home": 1.2, "draw": 0, "away": 0}
