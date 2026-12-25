@@ -94,7 +94,7 @@ def collect_and_publish(
         if key and (key not in latest or int(item.get("version", 0)) > int(latest[key].get("version", 0))):
             latest[key] = item
 
-    evaluated = publishable = inserted = 0
+    evaluated = publishable = inserted = would_publish = 0
     withheld: dict[str, int] = {}
     for key, group in by_fixture.items():
         api_dados_fixture = next((row for row in group if row.get("provider_id") == "api_dados"), None)
@@ -147,7 +147,9 @@ def collect_and_publish(
             "actual_score": None,
             "decision_reason": decision.reason,
         }
-        if not dry_run and save_agreement_publication(connection, publication):
+        if dry_run:
+            would_publish += 1
+        elif save_agreement_publication(connection, publication):
             inserted += 1
 
     return {
@@ -162,6 +164,7 @@ def collect_and_publish(
         "agreements_evaluated": evaluated,
         "publishable_agreements": publishable,
         "newly_published": inserted,
+        "would_publish_in_dry_run": would_publish if dry_run else None,
         "withheld_reasons": withheld,
         "provider_errors": provider_errors,
         "message": "Only unanimous, fresh, pre-kickoff exact-score agreements are published.",
