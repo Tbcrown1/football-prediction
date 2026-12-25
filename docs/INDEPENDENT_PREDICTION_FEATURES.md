@@ -45,10 +45,11 @@ in source control or frontend bundles.
 This is a separate 1X2 selection layer over internal model outputs. The current
 implementation requires fresh fixture provenance, an upcoming fixture, the same top
 1X2 outcome from all available model families, a minimum probability of 75%, and at
-least two supporting model families. Every supporting model must have at least 300
-evaluated matches and 30 distinct dates in BOTH rolling and walk-forward holdout
-windows, with Brier score better than its matched baseline and log loss no worse than
-baseline in each window. The 75% threshold is conservative but remains a provisional
+least two supporting model families, including at least one of Elo or logistic ML so
+the selection is not supported only by the related Poisson/Dixon–Coles pair. Every
+supporting model must have at least 300 evaluated matches and 30 distinct dates in BOTH
+rolling and walk-forward holdout windows, with at least 1% Brier-score improvement over
+its matched baseline and log loss no worse than baseline in each window. The 75% threshold is conservative but remains a provisional
 policy value that must be reviewed against settled live performance before enabling
 public production.
 
