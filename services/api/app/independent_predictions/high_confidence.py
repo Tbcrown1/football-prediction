@@ -39,8 +39,10 @@ def evaluate_high_confidence_candidate(
     model_probabilities: Mapping[str, Mapping[str, float]],
     model_evidence: Mapping[str, Mapping[str, Mapping]],
     *,
-    kickoff_at: str,
+    kickoff_at: str | None,
     data_fresh: bool,
+    fixture_date: str | None = None,
+    forecast_date: str | None = None,
     now: datetime | None = None,
     policy: Mapping[str, float | int] | None = None,
 ) -> dict:
@@ -55,14 +57,23 @@ def evaluate_high_confidence_candidate(
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware.")
-    try:
-        kickoff = datetime.fromisoformat(kickoff_at.replace("Z", "+00:00"))
-    except (AttributeError, ValueError):
-        return {"eligible": False, "reason": "invalid_kickoff_timestamp"}
-    if kickoff.tzinfo is None or kickoff.utcoffset() is None:
-        return {"eligible": False, "reason": "invalid_kickoff_timestamp"}
-    if kickoff.astimezone(timezone.utc) <= current.astimezone(timezone.utc):
-        return {"eligible": False, "reason": "match_not_upcoming"}
+    if kickoff_at:
+        try:
+            kickoff = datetime.fromisoformat(kickoff_at.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return {"eligible": False, "reason": "invalid_kickoff_timestamp"}
+        if kickoff.tzinfo is None or kickoff.utcoffset() is None:
+            return {"eligible": False, "reason": "invalid_kickoff_timestamp"}
+        if kickoff.astimezone(timezone.utc) <= current.astimezone(timezone.utc):
+            return {"eligible": False, "reason": "match_not_upcoming"}
+    else:
+        try:
+            fixture_day = datetime.strptime(str(fixture_date), "%Y-%m-%d").date()
+            forecast_day = datetime.strptime(str(forecast_date), "%Y-%m-%d").date()
+        except ValueError:
+            return {"eligible": False, "reason": "invalid_kickoff_timestamp"}
+        if fixture_day <= forecast_day:
+            return {"eligible": False, "reason": "match_not_upcoming"}
     if len(model_probabilities) < int(rules["minimum_models"]):
         return {"eligible": False, "reason": "insufficient_independent_models"}
 
@@ -223,9 +234,11 @@ def build_high_confidence_candidates(
             evidence,
             kickoff_at=(
                 kickoff_value if isinstance(kickoff_value, str) and "T" in kickoff_value
-                else f"{fixture_date}T23:59:59+00:00"
+                else None
             ),
             data_fresh=True,
+            fixture_date=fixture_date,
+            forecast_date=forecast_date,
             now=current,
         )
         if not decision.get("eligible"):
