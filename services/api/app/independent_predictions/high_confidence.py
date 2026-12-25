@@ -181,12 +181,21 @@ def build_high_confidence_candidates(
         return []
 
     selected = []
-    for snapshot in snapshots:
+    latest_snapshots = sorted(
+        snapshots,
+        key=lambda item: str(item.get("generated_at") or ""),
+        reverse=True,
+    )
+    seen_matches = set()
+    for snapshot in latest_snapshots:
         if snapshot.get("forecast_date") != forecast_date:
             continue
         match_id = snapshot.get("match_id")
+        if not match_id or match_id in seen_matches:
+            continue
+        seen_matches.add(match_id)
         forecast = snapshot.get("forecast")
-        if not match_id or not isinstance(forecast, Mapping):
+        if not isinstance(forecast, Mapping):
             continue
         fixture_date = forecast.get("match_date")
         if not isinstance(fixture_date, str):
@@ -249,6 +258,10 @@ def build_high_confidence_candidates(
             str(decision["selection"]), "high-confidence-1x2-v1",
         ))
         publication_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        home_team = str(snapshot.get("home_team") or "").strip()
+        away_team = str(snapshot.get("away_team") or "").strip()
+        if not home_team or not away_team or home_team.casefold() == away_team.casefold():
+            continue
         selected.append({
             "publication_id": publication_id,
             "match_id": match_id,
@@ -256,8 +269,8 @@ def build_high_confidence_candidates(
             "match_date": fixture_date,
             "kickoff_time": kickoff_value,
             "competition": snapshot.get("competition"),
-            "home_team": snapshot.get("home_team"),
-            "away_team": snapshot.get("away_team"),
+            "home_team": home_team,
+            "away_team": away_team,
             "selection": decision["selection"],
             "probability": decision["probability"],
             "supporting_models": decision["supporting_models"],
@@ -268,6 +281,20 @@ def build_high_confidence_candidates(
             "publication_status": "candidate",
         })
 
+    appearances = {}
+    for item in selected:
+        competition = str(item.get("competition") or "").strip().casefold()
+        for team in (item["home_team"], item["away_team"]):
+            key = (competition, item["match_date"], team.casefold())
+            appearances[key] = appearances.get(key, 0) + 1
+    selected = [
+        item for item in selected
+        if all(
+            appearances[(str(item.get("competition") or "").strip().casefold(),
+                         item["match_date"], team.casefold())] == 1
+            for team in (item["home_team"], item["away_team"])
+        )
+    ]
     selected.sort(key=lambda item: (
         -float(item["probability"]),
         str(item["match_date"]),
