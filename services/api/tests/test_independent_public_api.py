@@ -67,6 +67,19 @@ class IndependentPublicApiTests(unittest.TestCase):
         self.assertTrue(result["published"])
         self.assertEqual(result["items"][0]["selection"], "home")
 
+    def test_high_confidence_endpoint_returns_latest_model_snapshot_per_fixture(self):
+        common = {"match_id": "fixture-1", "match_date": "2027-01-10",
+            "competition": "Premier League", "home_team": "Arsenal", "away_team": "Chelsea",
+            "selection": "home", "probability": .76}
+        save_high_confidence_snapshot(self.connection, {**common, "model_version": "high-confidence-v1",
+            "created_at": "2026-12-25T09:00:00Z"})
+        save_high_confidence_snapshot(self.connection, {**common, "model_version": "high-confidence-v2",
+            "created_at": "2026-12-25T10:00:00Z"})
+        with patch.object(main, "connect", return_value=self.connection):
+            result = main.independent_high_confidence_by_date("2027-01-10")
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["model_version"], "high-confidence-v2")
+
     def test_date_validation_rejects_invalid_dates(self):
         with self.assertRaises(HTTPException) as raised:
             main.independent_agreement_by_date("2027-02-30")
