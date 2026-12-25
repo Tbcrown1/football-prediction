@@ -2,7 +2,10 @@ import unittest
 from datetime import datetime, timezone
 
 from app.independent_predictions.consensus import SourcePrediction, evaluate_three_source_agreement
-from app.independent_predictions.high_confidence import evaluate_high_confidence_candidate
+from app.independent_predictions.high_confidence import (
+    build_high_confidence_candidates,
+    evaluate_high_confidence_candidate,
+)
 
 
 NOW = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
@@ -157,6 +160,75 @@ class HighConfidenceTests(unittest.TestCase):
         probabilities = dict(self.probabilities)
         probabilities["poisson"] = {"home_win": float("nan"), "draw": 0.1, "away_win": 0.1}
         self.assertEqual(self.evaluate(model_probabilities=probabilities)["reason"], "invalid_model_probabilities")
+
+    def test_builder_uses_fresh_provenance_and_both_evaluation_windows(self):
+        window = {
+            "evaluated_matches": 500,
+            "evaluated_unique_dates": 60,
+            "brier_score": 0.40,
+            "baseline_brier_score": 0.43,
+            "log_loss": 0.90,
+            "baseline_log_loss": 0.95,
+        }
+        models = {
+            "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
+            "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
+            "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
+            "ml_logistic": {"home_win": 0.77, "draw": 0.14, "away_win": 0.09},
+        }
+        forecast = {
+            "match_date": "2026-12-26",
+            "source_provenance": {
+                "source_url": "https://openfootball.test/epl.json",
+                "source_checksum": "current-checksum",
+            },
+            **models,
+        }
+        snapshot = {
+            "forecast_id": "snapshot-1",
+            "match_id": "fixture-1",
+            "forecast_date": "2026-12-25",
+            "model_version": "model-v1",
+            "generated_at": "2026-12-25T08:00:00+00:00",
+            "kickoff_time": "15:00",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "forecast": forecast,
+        }
+        evidence = {
+            name: {"rolling": dict(window), "holdout": dict(window)}
+            for name in models
+        }
+        evaluation = {
+            "evaluated_at": "2026-12-24T10:00:00+00:00",
+            "report": {
+                "models": {name: dict(window) for name in models},
+                "holdout_validation": {
+                    "models": {
+                        name: dict(window) for name in models
+                    }
+                },
+            },
+        }
+        sources = [{
+            "source_url": "https://openfootball.test/epl.json",
+            "checksum": "current-checksum",
+            "fresh": True,
+        }]
+        result = build_high_confidence_candidates(
+            [snapshot], evaluation, sources, forecast_date="2026-12-25", now=NOW
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["selection"], "home_win")
+        self.assertEqual(result[0]["probability"], 0.76)
+        self.assertEqual(result[0]["supporting_models"], sorted(models))
+
+    def test_builder_rejects_stale_source_checksum(self):
+        result = build_high_confidence_candidates(
+            [], {}, [], forecast_date="2026-12-25", now=NOW
+        )
+        self.assertEqual(result, [])
 
 
 if __name__ == "__main__":
