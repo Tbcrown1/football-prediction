@@ -7,9 +7,10 @@ This document is a deployment checklist, not approval to deploy. The original pu
 1. Merge the independent-board pull request only after all GitHub Actions checks pass, including the Firestore emulator test.
 2. Run the provider smoke tests from Cloud Run using the official APIs and confirm that each provider returns valid, timezone-aware fixtures for the same selected date.
 3. Confirm the selected paid plans and commercial display/storage rights:
-   - API Dados Futebol ULTRA or MEGA.
-   - Betminer Ultra (commercial apps/sites).
+   - API Dados Futebol ULTRA or MEGA. The current catalogue advertises 37 competitions and the adapter deliberately caps at 60 fixtures per date.
+   - Betminer Ultra (commercial apps/sites); the Ultra rate limit is needed to finish the bounded per-fixture correct-score requests inside the job timeout.
    - ExactScore AI attribution link and 18+ page notice.
+   - Forebet is not included: no official API or automated-collection permission has been verified. Do not scrape its public pages.
 4. Create the two RapidAPI secrets in Google Secret Manager. Never commit keys or paste them into GitHub source.
 5. Provision and test the external HTTPS load balancer and Cloud Armor rate controls required by `docs/READINESS_AUDIT.md` before exposing the new public API endpoints. Do not change Cloud Run ingress or remove public invocation until the load balancer is fully working.
 
@@ -30,6 +31,23 @@ The agreement job reads:
 - `API_DADOS_RAPIDAPI_KEY`
 - `BETMINER_RAPIDAPI_KEY`
 - The board calendar is fixed to `Africa/Lagos` to match the website's Nigeria date navigation.
+
+## Provider coverage and request budget
+
+The agreement board is the intersection of fixtures for which all three approved
+providers return a valid pre-match score. API Dados is the canonical fixture list and
+currently advertises 37 competitions; the adapter fails closed above 60 scheduled
+fixtures on any selected date rather than silently truncating the comparison. Therefore
+this first release must not be advertised as hundreds of matches every day. It will show
+only the verified overlap, which may be much smaller.
+
+At the 60-fixture cap, the seven-date window and twice-daily cadence use at most about
+25,620 API Dados requests per 30-day month (60 score requests plus one fixture-list
+request for each date/run). This fits its current 30,000-request ULTRA tier with a
+limited buffer; monitor usage before changing cadence or cap. Betminer Ultra provides
+the required 10 requests/second rate limit for the bounded per-fixture calls. ExactScore
+AI is free, read-only and rate-limited to 120 requests/minute. Published plan prices
+and quotas can change; verify them at subscription time.
 
 No secret is required for ExactScore AI.
 
