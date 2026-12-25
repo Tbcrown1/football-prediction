@@ -183,6 +183,7 @@ def run(*, days_back: int = 90) -> dict[str, Any]:
             totals["dates_checked"] += 1
             totals["settled"] += result["settled"]
             totals["pending"] += result["pending"]
+            totals["would_settle"] += result["would_settle"]
         return {
             **totals,
             "trusted_completed_results": len(trusted),
