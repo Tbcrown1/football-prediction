@@ -16,11 +16,12 @@ from app.forecast_archive import initialize_archive
 from app.forecasting import forecast_fixture
 from app.independent_predictions import (
     build_high_confidence_calibration,
+    extract_holdout_high_confidence_calibration,
     evaluate_high_confidence_candidate,
 )
 from app.independent_storage import initialize_independent_storage, save_high_confidence_snapshot
 from app.models.ml_outcome import fit_model as fit_ml_model
-from app.storage import connect, initialize, load_matches, source_health
+from app.storage import connect, initialize, load_matches, source_health, latest_model_evaluation
 from app.time_utils import forecast_calendar_date
 
 MAX_ARCHIVE_CALIBRATION_RECORDS = 10000
@@ -65,13 +66,16 @@ def generate_candidates(
     limit: int = 100,
     forecast_function: Callable[..., dict[str, Any] | None] = forecast_fixture,
     model_fitter: Callable[..., dict[str, Any] | None] = fit_ml_model,
+    calibration_evidence: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    calibration_source: str = "settled_forecast_archive",
+    calibration_evaluated_at: str | None = None,
 ) -> dict[str, Any]:
     """Generate separate 1X2 high-confidence snapshots from future fixtures."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware.")
     now = now.astimezone(timezone.utc)
     history_rows = list(history)
-    calibration = build_high_confidence_calibration(calibration_archive, actual_results)
+    calibration = dict(calibration_evidence) if calibration_evidence else build_high_confidence_calibration(calibration_archive, actual_results)
     target_limit = max(0, min(int(limit), 100))
     models_by_competition: dict[str, dict[str, Any] | None] = {}
     snapshots: list[dict[str, Any]] = []
@@ -132,6 +136,8 @@ def generate_candidates(
             "calibration_evidence": {
                 model: evidence[model] for model in decision.agreeing_models if model in evidence
             },
+            "calibration_source": calibration_source,
+            "calibration_evaluated_at": calibration_evaluated_at,
             "decision_reason": decision.reason,
         })
 
@@ -159,7 +165,24 @@ def run(*, forecast_date: str | None = None, limit: int = 100) -> dict[str, Any]
         fresh_matches, freshness = filter_fresh_source_fixtures(matches, sources)
         fixtures, data_quality = select_unique_upcoming(fresh_matches, forecast_date=target_date)
         ranked = rank_fixtures_by_history(fixtures, history)
-        calibration_archive = _load_calibration_archive(connection)
+        evaluation = latest_model_evaluation(connection)
+        calibration_evidence = {}
+        calibration_source = "settled_forecast_archive"
+        calibration_evaluated_at = None
+        if evaluation and isinstance(evaluation.get("report"), dict):
+            evaluated_at = evaluation.get("evaluated_at")
+            try:
+                evaluated_timestamp = datetime.fromisoformat(str(evaluated_at).replace("Z", "+00:00"))
+                if evaluated_timestamp.tzinfo is not None and 0 <= (now - evaluated_timestamp.astimezone(timezone.utc)).total_seconds() <= 72 * 3600:
+                    holdout = evaluation["report"].get("holdout_validation")
+                    if isinstance(holdout, dict):
+                        calibration_evidence = extract_holdout_high_confidence_calibration(holdout)
+                        if calibration_evidence:
+                            calibration_source = "chronological_holdout"
+                            calibration_evaluated_at = str(evaluated_at)
+            except (TypeError, ValueError):
+                calibration_evidence = {}
+        calibration_archive = [] if calibration_evidence else _load_calibration_archive(connection)
         actual_results = {
             str(row["match_id"]): {
                 "home_goals": int(row["home_goals"]),
@@ -170,6 +193,9 @@ def run(*, forecast_date: str | None = None, limit: int = 100) -> dict[str, Any]
         }
         report = generate_candidates(
             ranked, history, calibration_archive, actual_results, now=now, limit=limit,
+            calibration_evidence=calibration_evidence or None,
+            calibration_source=calibration_source,
+            calibration_evaluated_at=calibration_evaluated_at,
         )
         inserted = sum(
             int(save_high_confidence_snapshot(connection, snapshot))
