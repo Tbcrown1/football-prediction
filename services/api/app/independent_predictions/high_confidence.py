@@ -152,8 +152,9 @@ def build_high_confidence_candidates(
         )
     except (TypeError, ValueError):
         return []
+    # SQLite CURRENT_TIMESTAMP is stored without an offset but represents UTC.
     if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
-        return []
+        evaluated_at = evaluated_at.replace(tzinfo=timezone.utc)
     evaluated_at = evaluated_at.astimezone(timezone.utc)
     if evaluated_at > current or current - evaluated_at > timedelta(days=max_evaluation_age_days):
         return []
