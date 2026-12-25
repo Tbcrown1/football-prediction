@@ -143,6 +143,9 @@ def settle_for_date(
 
 
 def run(*, days_back: int = 90) -> dict[str, Any]:
+    import os
+    if os.getenv("INDEPENDENT_BOARDS_ENABLED", "false").strip().lower() != "true":
+        return {"enabled": False, "message": "Independent boards are disabled; no settlement records were written."}
     now = datetime.now(timezone.utc)
     cutoff = (now.date() - timedelta(days=max(1, min(int(days_back), 365)))).isoformat()
     connection = connect()
