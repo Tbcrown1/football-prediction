@@ -62,10 +62,11 @@ def fetch_predictions_for_date(
     BTTS-only calls are deliberately excluded because they are not exact scores.
     """
     target_date = date.fromisoformat(match_date)
-    observed_at = (now or datetime.now(timezone.utc))
-    if observed_at.tzinfo is None:
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
         raise ValueError("now must be timezone-aware.")
-    observed_at = observed_at.astimezone(timezone.utc).isoformat()
+    current = current.astimezone(timezone.utc)
+    observed_at = current.isoformat()
     offset = 0
     total: int | None = None
     output: list[dict[str, Any]] = []
@@ -82,7 +83,7 @@ def fetch_predictions_for_date(
             reported_offset = int(payload["offset"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ProviderUnavailable("ExactScore AI pagination metadata is invalid.") from exc
-        if reported_limit != PAGE_SIZE or reported_offset != offset or reported_total < 0:
+        if reported_limit != PAGE_SIZE or reported_offset != offset or reported_total < 0 or len(items) > PAGE_SIZE:
             raise ProviderUnavailable("ExactScore AI pagination metadata is inconsistent.")
         total = reported_total
 
@@ -99,7 +100,7 @@ def fetch_predictions_for_date(
                 kickoff = _parse_kickoff(item.get("kickoff"))
             except ValueError:
                 continue
-            if kickoff.date() != target_date or kickoff <= datetime.now(timezone.utc):
+            if kickoff.date() != target_date or kickoff <= current:
                 continue
             competition = item.get("competition")
             home = item.get("home")
