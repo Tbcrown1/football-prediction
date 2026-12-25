@@ -4,7 +4,8 @@
 
 - There is no administrator dashboard, manual match selection, or manual forecast publishing.
 - The public site displays only forecasts produced by the independent model pipeline.
-- The model consumes football facts (fixtures, results and statistics), never another prediction site's tips or score predictions.
+- The original internal model pipeline consumes football facts (fixtures, results and statistics), never another prediction site's tips or score predictions.
+- A separately approved **Independent Prediction Boards** feature may consume exact-score predictions from three explicitly licensed APIs. Those provider predictions are stored and published in separate collections/pages, are never used as training data, and cannot influence the original internal model forecasts or publication decisions.
 - Every published forecast is immutable and timestamped. Settled results are recorded separately.
 - If data is stale, missing, inconsistent, or outside the model's validated competition coverage, the system publishes fewer forecasts or none. It must not invent fixtures or fill a quota with weak matches.
 
