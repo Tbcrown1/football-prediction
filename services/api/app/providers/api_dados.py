@@ -136,6 +136,9 @@ def fetch_predictions_for_date(
         ]
         if not valid_scores:
             continue
+        computed_at = prediction.get("computed_at")
+        if not isinstance(computed_at, str) or not computed_at.strip():
+            continue
         best = max(valid_scores, key=lambda item: float(item["probability"]))
         output.append({
             "provider_id": PROVIDER_ID,
@@ -149,7 +152,7 @@ def fetch_predictions_for_date(
             "predicted_score": best["score"],
             "predicted_score_probability": float(best["probability"]),
             "observed_at": observed_at,
-            "provider_updated_at": prediction.get("computed_at"),
+            "provider_updated_at": computed_at,
             "source_url": f"https://www.apidadosfutebol.com/en-us/docs/predictions",
             "attribution_url": "https://www.apidadosfutebol.com/en-us",
         })
