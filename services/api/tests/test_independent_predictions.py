@@ -147,6 +147,29 @@ class HighConfidenceTests(unittest.TestCase):
         holdout["same_day_results_excluded"] = False
         self.assertEqual(extract_holdout_high_confidence_calibration(holdout), {})
 
+    def test_calibration_builder_counts_only_latest_snapshot_per_fixture(self):
+        probabilities_home = {"home_win": .9, "draw": .05, "away_win": .05}
+        probabilities_away = {"home_win": .1, "draw": .1, "away_win": .8}
+        records = [
+            {
+                "match_id": "repeated-fixture",
+                "generated_at": "2026-12-20T10:00:00+00:00",
+                "forecast": {"poisson": probabilities_home},
+            },
+            {
+                "match_id": "repeated-fixture",
+                "generated_at": "2026-12-24T10:00:00+00:00",
+                "forecast": {"poisson": probabilities_away},
+            },
+        ]
+        report = build_high_confidence_calibration(
+            records,
+            {"repeated-fixture": {"home_goals": 2, "away_goals": 0}},
+            model_families=("poisson",),
+        )
+        self.assertEqual(report["away"]["poisson"]["sample_count"], 1)
+        self.assertEqual(report["home"], {})
+
     def test_calibration_builder_uses_only_settled_top_selection_samples(self):
         records = []
         actual = {}
