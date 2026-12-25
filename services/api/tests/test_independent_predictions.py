@@ -1,0 +1,115 @@
+import unittest
+from datetime import datetime, timezone
+
+from app.independent_predictions.consensus import SourcePrediction, evaluate_three_source_agreement
+from app.independent_predictions.high_confidence import evaluate_high_confidence_candidate
+
+
+NOW = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
+PROVIDERS = ("sportmonks", "api_dados", "provider_three")
+
+
+def prediction(provider, score=(3, 1), **changes):
+    values = {
+        "provider": provider,
+        "competition": "English Premier League",
+        "match_date": "2026-12-26",
+        "home_team": "Arsenal",
+        "away_team": "Chelsea",
+        "home_goals": score[0],
+        "away_goals": score[1],
+        "kickoff_at": "2026-12-26T15:00:00+00:00",
+        "captured_at": "2026-12-25T08:30:00+00:00",
+    }
+    values.update(changes)
+    return SourcePrediction(**values)
+
+
+class ThreeSourceAgreementTests(unittest.TestCase):
+    def test_publishes_only_three_identical_fresh_scores_for_same_future_fixture(self):
+        result = evaluate_three_source_agreement(
+            [prediction(provider) for provider in PROVIDERS], PROVIDERS, now=NOW
+        )
+        self.assertTrue(result["publish"])
+        self.assertEqual(result["agreed_score"], "3-1")
+
+    def test_disagreement_is_rejected(self):
+        rows = [prediction(PROVIDERS[0]), prediction(PROVIDERS[1]), prediction(PROVIDERS[2], (2, 1))]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "scoreline_disagreement")
+
+    def test_missing_or_duplicate_provider_is_rejected(self):
+        rows = [prediction(PROVIDERS[0]), prediction(PROVIDERS[1]), prediction(PROVIDERS[1])]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "missing_or_duplicate_provider")
+
+    def test_fixture_mismatch_is_rejected(self):
+        rows = [prediction(PROVIDERS[0]), prediction(PROVIDERS[1], away_team="Liverpool"), prediction(PROVIDERS[2])]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "fixture_identity_mismatch")
+
+    def test_stale_prediction_is_rejected(self):
+        rows = [prediction(PROVIDERS[0], captured_at="2026-12-23T00:00:00+00:00"), prediction(PROVIDERS[1]), prediction(PROVIDERS[2])]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "stale_provider_prediction")
+
+    def test_kickoff_passed_is_rejected(self):
+        rows = [prediction(provider, kickoff_at="2026-12-24T15:00:00+00:00") for provider in PROVIDERS]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "match_not_upcoming")
+
+    def test_naive_timestamps_are_rejected(self):
+        rows = [prediction(PROVIDERS[0], captured_at="2026-12-25T08:30:00"), prediction(PROVIDERS[1]), prediction(PROVIDERS[2])]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "invalid_fixture_or_timestamp")
+
+
+class HighConfidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.probabilities = {
+            "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
+            "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
+        }
+        self.evidence = {
+            name: {
+                "evaluated_matches": 500,
+                "distinct_match_dates": 60,
+                "brier_score": 0.40,
+                "baseline_brier_score": 0.43,
+                "log_loss": 0.90,
+                "baseline_log_loss": 0.95,
+            }
+            for name in self.probabilities
+        }
+
+    def evaluate(self, **changes):
+        args = {
+            "model_probabilities": self.probabilities,
+            "model_evidence": self.evidence,
+            "kickoff_at": "2026-12-26T15:00:00+00:00",
+            "data_fresh": True,
+            "now": NOW,
+        }
+        args.update(changes)
+        return evaluate_high_confidence_candidate(**args)
+
+    def test_requires_agreement_and_validated_market_evidence(self):
+        result = self.evaluate()
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["selection"], "home_win")
+        self.assertEqual(result["probability"], 0.78)
+
+    def test_model_disagreement_is_rejected(self):
+        probabilities = dict(self.probabilities)
+        probabilities["dixon_coles"] = {"home_win": 0.2, "draw": 0.7, "away_win": 0.1}
+        self.assertEqual(self.evaluate(model_probabilities=probabilities)["reason"], "model_selection_disagreement")
+
+    def test_probability_alone_does_not_qualify(self):
+        evidence = {"poisson": self.evidence["poisson"], "dixon_coles": {**self.evidence["dixon_coles"], "brier_score": 0.5}}
+        self.assertEqual(self.evaluate(model_evidence=evidence)["reason"], "insufficient_validated_model_evidence")
+
+    def test_stale_data_is_rejected(self):
+        self.assertEqual(self.evaluate(data_fresh=False)["reason"], "stale_or_unverified_fixture_data")
+
+    def test_invalid_probability_is_rejected(self):
+        probabilities = dict(self.probabilities)
+        probabilities["poisson"] = {"home_win": float("nan"), "draw": 0.1, "away_win": 0.1}
+        self.assertEqual(self.evaluate(model_probabilities=probabilities)["reason"], "invalid_model_probabilities")
+
+
+if __name__ == "__main__":
+    unittest.main()
