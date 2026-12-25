@@ -47,7 +47,8 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
             initialize_independent_storage, list_agreement_observations,
             list_agreement_publications, list_high_confidence_snapshots,
             save_agreement_observations, save_agreement_publication,
-            save_high_confidence_snapshot,
+            save_high_confidence_snapshot, save_independent_settlement,
+            list_independent_settlements,
         )
         initialize_independent_storage(self.db)
         unique = uuid4().hex
@@ -89,6 +90,15 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
         self.assertTrue(save_high_confidence_snapshot(self.db, snapshot))
         self.assertFalse(save_high_confidence_snapshot(self.db, snapshot))
         self.assertEqual(len(list_high_confidence_snapshots(self.db, "2027-01-10")), 1)
+
+        settlement = {
+            "board_type": "agreement", "snapshot_id": f"publication-{unique}",
+            "match_date": "2027-01-10", "version": 1,
+            "settled_at": "2027-01-10T18:00:00+00:00", "actual_score": "3-1", "is_correct": True,
+        }
+        self.assertTrue(save_independent_settlement(self.db, settlement))
+        self.assertFalse(save_independent_settlement(self.db, settlement))
+        self.assertEqual(len(list_independent_settlements(self.db, "2027-01-10", "agreement")), 1)
 
     def test_firestore_storage_operations(self):
         unique = uuid4().hex
