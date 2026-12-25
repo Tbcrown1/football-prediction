@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
-import type { DataHealth, Forecast, ForecastPerformance, ModelStatus, PublicationStatus } from "./types";
+import type {
+  DataHealth, Forecast, ForecastPerformance, HighConfidenceBoard,
+  ModelStatus, PublicationStatus,
+} from "./types";
 
 const API = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -75,4 +78,10 @@ export async function getSystemStatus(): Promise<{
 export async function getForecastPerformance(): Promise<ForecastPerformance> {
   const status = await getPublicStatus();
   return status.performance;
+}
+
+export async function getHighConfidenceForDate(matchDate: string): Promise<HighConfidenceBoard> {
+  return getJson<HighConfidenceBoard>(
+    "/api/v1/high-confidence/by-date?match_date=" + encodeURIComponent(matchDate)
+  );
 }
