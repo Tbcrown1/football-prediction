@@ -65,6 +65,19 @@ def initialize_independent_storage(connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_independent_high_confidence_date
             ON independent_high_confidence_snapshots(match_date, created_at);
+
+        CREATE TABLE IF NOT EXISTS independent_prediction_settlements (
+            settlement_id TEXT PRIMARY KEY,
+            match_date TEXT NOT NULL,
+            board_type TEXT NOT NULL,
+            snapshot_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            settled_at TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            UNIQUE(board_type, snapshot_id, version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_independent_settlements_date
+            ON independent_prediction_settlements(match_date, board_type, settled_at);
         """
     )
     connection.commit()
@@ -190,3 +203,70 @@ def list_agreement_publications(connection, match_date: str) -> list[dict[str, A
 
 def list_high_confidence_snapshots(connection, match_date: str) -> list[dict[str, Any]]:
     return _list_by_date(connection, "independent_high_confidence_snapshots", "independent_high_confidence_snapshots", "snapshot_id", match_date)
+
+
+def save_independent_settlement(connection, settlement: Mapping[str, Any]) -> bool:
+    """Append a separately versioned settlement event; never edit its prediction."""
+    match_date = _date_key(settlement.get("match_date"))
+    board_type = settlement.get("board_type")
+    snapshot_id = settlement.get("snapshot_id")
+    version = settlement.get("version")
+    settled_at = settlement.get("settled_at")
+    actual_score = settlement.get("actual_score")
+    is_correct = settlement.get("is_correct")
+    if board_type not in ("agreement", "high_confidence"):
+        raise ValueError("board_type must be agreement or high_confidence.")
+    if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+        raise ValueError("snapshot_id is required.")
+    if type(version) is not int or version < 1:
+        raise ValueError("settlement version must be a positive integer.")
+    if not isinstance(settled_at, str) or not settled_at.strip():
+        raise ValueError("settled_at is required.")
+    if not isinstance(actual_score, str) or not re.fullmatch(r"(0|[1-9][0-9]*)-(0|[1-9][0-9]*)", actual_score):
+        raise ValueError("actual_score must be a valid exact scoreline.")
+    if type(is_correct) is not bool:
+        raise ValueError("is_correct must be boolean.")
+    settlement_id = sha256(f"{board_type}|{snapshot_id}|{version}".encode()).hexdigest()
+    payload = {**dict(settlement), "settlement_id": settlement_id}
+    serialized = _json_payload(payload)
+    if isinstance(connection, sqlite3.Connection):
+        cursor = connection.execute(
+            "INSERT OR IGNORE INTO independent_prediction_settlements "
+            "(settlement_id, match_date, board_type, snapshot_id, version, settled_at, payload_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (settlement_id, match_date, board_type, snapshot_id, version, settled_at, serialized),
+        )
+        connection.commit()
+        return cursor.rowcount == 1
+
+    from google.api_core.exceptions import AlreadyExists
+    document = connection.collection("independent_prediction_settlements").document(settlement_id)
+    try:
+        document.create({**payload, "match_date": match_date})
+        return True
+    except AlreadyExists:
+        return False
+
+
+def list_independent_settlements(connection, match_date: str, board_type: str | None = None) -> list[dict[str, Any]]:
+    match_date = _date_key(match_date)
+    if isinstance(connection, sqlite3.Connection):
+        if board_type:
+            rows = connection.execute(
+                "SELECT settlement_id, payload_json FROM independent_prediction_settlements WHERE match_date = ? AND board_type = ?",
+                (match_date, board_type),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT settlement_id, payload_json FROM independent_prediction_settlements WHERE match_date = ?",
+                (match_date,),
+            ).fetchall()
+        result = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            payload["settlement_id"] = row["settlement_id"]
+            result.append(payload)
+        return result
+    documents = connection.collection("independent_prediction_settlements").where("match_date", "==", match_date).stream()
+    result = [document.to_dict() or {} for document in documents]
+    return [row for row in result if not board_type or row.get("board_type") == board_type]
