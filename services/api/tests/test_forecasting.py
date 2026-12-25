@@ -198,6 +198,7 @@ class ForecastingTests(unittest.TestCase):
         from unittest.mock import patch
         high_probability = {"home_win": .80, "draw": .12, "away_win": .08}
         model_forecast = {
+            "expected_home_goals": 1.2, "expected_away_goals": 1.0,
             "poisson": {**high_probability, "most_likely_score": "1-0"},
             "dixon_coles": {**high_probability, "most_likely_score": "1-0"},
             "elo": high_probability,
