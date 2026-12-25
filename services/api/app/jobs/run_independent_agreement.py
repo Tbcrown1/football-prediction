@@ -35,6 +35,7 @@ def collect_and_publish(
     betminer_key: str | None,
     now: datetime,
     timezone_name: str = DEFAULT_TIMEZONE,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Collect all three providers and publish only unanimous pre-match scorelines."""
     if now.tzinfo is None:
@@ -146,12 +147,13 @@ def collect_and_publish(
             "actual_score": None,
             "decision_reason": decision.reason,
         }
-        if save_agreement_publication(connection, publication):
+        if not dry_run and save_agreement_publication(connection, publication):
             inserted += 1
 
     return {
         "date": match_date,
         "enabled": True,
+        "dry_run": dry_run,
         "provider_observation_counts": {
             provider: sum(1 for row in observations if row.get("provider_id") == provider)
             for provider in APPROVED_PROVIDERS
@@ -191,6 +193,7 @@ def run(*, match_date: str | None = None, days_ahead: int = 7) -> dict[str, Any]
                 betminer_key=os.getenv("BETMINER_RAPIDAPI_KEY"),
                 now=now,
                 timezone_name=timezone_name,
+                dry_run=os.getenv("INDEPENDENT_BOARDS_DRY_RUN", "false").strip().lower() == "true",
             )
             for target_date in target_dates
         ]
