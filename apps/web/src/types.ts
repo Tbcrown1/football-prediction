@@ -72,3 +72,30 @@ export type PublicationStatus = {
   forecast_date: string;
   model: string | null;
 };
+
+export type HighConfidencePrediction = {
+  publication_id: string;
+  match_id: string;
+  forecast_date: string;
+  match_date: string;
+  kickoff_time: string | null;
+  competition: string;
+  home_team: string;
+  away_team: string;
+  selection: "home_win" | "draw" | "away_win";
+  probability: number;
+  supporting_models: string[];
+  published_at: string;
+  settlement_status: "pending" | "correct" | "incorrect";
+  actual_home_goals: number | null;
+  actual_away_goals: number | null;
+  settled_at: string | null;
+};
+
+export type HighConfidenceBoard = {
+  date: string;
+  enabled: boolean;
+  items: HighConfidencePrediction[];
+  published?: boolean;
+  message?: string | null;
+};
