@@ -162,25 +162,40 @@ def collect_and_publish(
     }
 
 
-def run(*, match_date: str | None = None) -> dict[str, Any]:
+def run(*, match_date: str | None = None, days_ahead: int = 7) -> dict[str, Any]:
     timezone_name = os.getenv("INDEPENDENT_BOARD_TIMEZONE", DEFAULT_TIMEZONE)
     zone = ZoneInfo(timezone_name)
-    target_date = match_date or datetime.now(zone).date().isoformat()
     now = datetime.now(timezone.utc)
+    if match_date:
+        target_dates = [match_date]
+    else:
+        count = max(1, min(int(days_ahead), 7))
+        today = datetime.now(zone).date()
+        from datetime import timedelta
+        target_dates = [(today + timedelta(days=offset)).isoformat() for offset in range(count)]
+
     connection = connect()
     try:
         initialize(connection)
         initialize_independent_storage(connection)
-        return collect_and_publish(
-            connection, target_date,
-            api_dados_key=os.getenv("API_DADOS_RAPIDAPI_KEY"),
-            betminer_key=os.getenv("BETMINER_RAPIDAPI_KEY"),
-            now=now,
-            timezone_name=timezone_name,
-        )
+        results = [
+            collect_and_publish(
+                connection, target_date,
+                api_dados_key=os.getenv("API_DADOS_RAPIDAPI_KEY"),
+                betminer_key=os.getenv("BETMINER_RAPIDAPI_KEY"),
+                now=now,
+                timezone_name=timezone_name,
+            )
+            for target_date in target_dates
+        ]
+        return {
+            "dates_processed": len(results),
+            "total_newly_published": sum(int(item.get("newly_published", 0)) for item in results),
+            "results": results,
+            "note": "The provider look-ahead horizon is limited by each source's documented coverage; unsupported future dates remain empty.",
+        }
     finally:
         connection.close()
-
 
 if __name__ == "__main__":
     print(run())
