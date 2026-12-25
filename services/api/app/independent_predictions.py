@@ -109,7 +109,7 @@ class HighConfidencePolicy:
     min_calibration_samples: int = 300
     min_prediction_probability: float = 0.70
     max_expected_calibration_error: float = 0.05
-    max_brier_score: float = 0.20
+    min_brier_skill_score: float = 0.01
     min_accuracy_lower_bound: float = 0.65
     min_model_agreement: int = 3
 
@@ -159,6 +159,7 @@ def evaluate_high_confidence_candidate(
         sample_count = int(evidence["sample_count"])
         ece = float(evidence["expected_calibration_error"])
         brier = float(evidence["brier_score"])
+        baseline_brier = float(evidence["baseline_brier_score"])
         lower_bound = float(evidence["accuracy_lower_bound"])
     except (KeyError, TypeError, ValueError):
         return HighConfidenceDecision(False, None, None, probability, agreeing, "Out-of-sample calibration evidence is incomplete.")
@@ -167,8 +168,8 @@ def evaluate_high_confidence_candidate(
         reason = "Insufficient settled out-of-sample calibration sample."
     elif not 0 <= ece <= policy.max_expected_calibration_error:
         reason = "Calibration error exceeds the approved limit."
-    elif not 0 <= brier <= policy.max_brier_score:
-        reason = "Brier score exceeds the approved limit."
+    elif not 0 <= brier < baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score if baseline_brier > 0 else True:
+        reason = "Brier score does not sufficiently outperform the matched baseline."
     elif not policy.min_accuracy_lower_bound <= lower_bound <= 1:
         reason = "Accuracy confidence bound does not meet the approved limit."
     elif probability < policy.min_prediction_probability:
