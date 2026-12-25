@@ -32,27 +32,30 @@ class FixtureIdentity:
     match_date: str
     home_team: str
     away_team: str
-    kickoff_utc: str
+    kickoff_utc: str | None = None
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, Any]) -> "FixtureIdentity":
+    def from_mapping(cls, value: Mapping[str, Any], *, require_kickoff: bool = False) -> "FixtureIdentity":
         from datetime import date
         date_value = value.get("match_date")
         if not isinstance(date_value, str):
             raise ValueError("Fixture match_date must be an ISO date.")
         date.fromisoformat(date_value)
         kickoff_value = value.get("kickoff_time")
-        if not isinstance(kickoff_value, str):
-            raise ValueError("Fixture kickoff_time is required for pre-match validation.")
-        kickoff = _utc(kickoff_value)
-        if kickoff.date().isoformat() != date_value:
-            raise ValueError("Fixture kickoff date does not match match_date.")
+        kickoff_utc = None
+        if isinstance(kickoff_value, str) and ("T" in kickoff_value or kickoff_value.endswith("Z")):
+            kickoff = _utc(kickoff_value)
+            if kickoff_value[:10] != date_value:
+                raise ValueError("Fixture kickoff date does not match match_date.")
+            kickoff_utc = kickoff.isoformat()
+        elif require_kickoff:
+            raise ValueError("Provider kickoff_time must include a timezone-aware date and time.")
         return cls(
             competition=_normalise_name(value.get("competition")),
             match_date=date_value,
             home_team=_normalise_name(value.get("home_team")),
             away_team=_normalise_name(value.get("away_team")),
-            kickoff_utc=kickoff.isoformat(),
+            kickoff_utc=kickoff_utc,
         )
 
 
@@ -82,10 +85,9 @@ def evaluate_three_source_agreement(
         raise ValueError("max_age_hours must be positive.")
 
     current = _utc(now)
-    if current >= _utc(identity.kickoff_utc):
-        return AgreementDecision(False, None, identity, 0, "Fixture has already kicked off; pre-match publication is closed.")
     seen: set[str] = set()
     scores: list[str] = []
+    provider_kickoffs: list[datetime] = []
     for observation in observations:
         provider = str(observation.get("provider_id") or "").strip()
         if provider not in approved:
@@ -94,22 +96,30 @@ def evaluate_three_source_agreement(
             return AgreementDecision(False, None, identity, len(seen), "Duplicate provider observation.")
         seen.add(provider)
         try:
-            observed_fixture = FixtureIdentity.from_mapping(observation)
+            observed_fixture = FixtureIdentity.from_mapping(observation, require_kickoff=True)
             score = str(observation.get("predicted_score") or "")
             observed_at = _utc(observation["observed_at"])
         except (KeyError, TypeError, ValueError):
             return AgreementDecision(False, None, identity, len(seen), "Invalid or incomplete provider observation.")
-        if observed_fixture != identity:
+        if (observed_fixture.competition, observed_fixture.match_date, observed_fixture.home_team, observed_fixture.away_team) != (identity.competition, identity.match_date, identity.home_team, identity.away_team):
             return AgreementDecision(False, None, identity, len(seen), "Provider fixture identity does not match.")
+        provider_kickoff = _utc(observed_fixture.kickoff_utc)
+        if identity.kickoff_utc and abs((provider_kickoff - _utc(identity.kickoff_utc)).total_seconds()) > 900:
+            return AgreementDecision(False, None, identity, len(seen), "Provider kickoff differs from the canonical fixture by more than 15 minutes.")
         if not _SCORE_RE.fullmatch(score):
             return AgreementDecision(False, None, identity, len(seen), "Invalid exact-score format.")
         age_hours = (current - observed_at).total_seconds() / 3600
         if age_hours < 0 or age_hours > max_age_hours:
             return AgreementDecision(False, None, identity, len(seen), "Provider observation is stale or from the future.")
+        provider_kickoffs.append(provider_kickoff)
         scores.append(score)
 
     if len(seen) != 3:
         return AgreementDecision(False, None, identity, len(seen), "All three approved providers must supply a valid prediction.")
+    if (max(provider_kickoffs) - min(provider_kickoffs)).total_seconds() > 900:
+        return AgreementDecision(False, None, identity, len(seen), "Providers disagree on kickoff time by more than 15 minutes.")
+    if current >= min(provider_kickoffs):
+        return AgreementDecision(False, None, identity, len(seen), "Fixture has already kicked off; pre-match publication is closed.")
     if len(set(scores)) != 1:
         return AgreementDecision(False, None, identity, len(seen), "Exact-score predictions do not unanimously agree.")
     return AgreementDecision(True, scores[0], identity, len(seen), "All three approved providers agree.")
