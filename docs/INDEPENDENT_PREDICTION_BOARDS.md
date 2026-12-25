@@ -33,7 +33,9 @@ This feature is separate from the existing governed forecast board.
 
 ## Date collection and settlement contract
 
-The future scheduler will process selected ISO dates (today, tomorrow, weekends and arbitrary future dates), discover factual fixtures from permitted fixture sources, and refresh predictions only within each provider's documented update window and before kickoff. Settlement will use trusted final-score observations, wait for a confirmed full-time result, and mark exact-score hits green and misses red. Postponed, abandoned, conflicting or unverified results remain unsettled.
+The agreement collector processes the next seven Africa/Lagos calendar dates each daily run (or one explicitly requested date for diagnostics), bounded by each provider's actual prediction horizon. The API Dados prediction plan documents a seven-day prediction horizon; dates outside any provider's coverage naturally remain empty. The website calendar accepts arbitrary dates, including dates beyond the current provider horizon.
+
+A separate settlement job reads only fresh-source, conflict-filtered completed OpenFootball results. Agreement fixtures are matched using exact team/date identity plus a small reviewed competition-name alias map; internal high-confidence snapshots are matched by the original fixture ID. Ambiguous or unmatched fixtures remain pending. Settlement is stored as a separate append-only event, never by editing the published prediction. Exact-score hits are green and misses red; internal 1X2 selections are green when the selected outcome matches the actual result and red otherwise.
 
 ## Activation gates
 
@@ -41,7 +43,7 @@ The future scheduler will process selected ISO dates (today, tomorrow, weekends 
 2. Implement provider adapters and secrets through Secret Manager, never source control or frontend variables.
 3. Add isolated Firestore collections and security rules for source observations, agreement decisions, high-confidence snapshots and settlements.
 4. Add read-only public endpoints and separate frontend routes/calendar.
-5. Add a separate scheduled job with idempotency, rate limits, retries, monitoring and no writes to existing forecast collections.
+5. Deploy three separate Cloud Run Jobs: daily three-provider collection for the next seven local dates, internal high-confidence generation, and independent-result settlement. Schedule them with idempotency, rate limits, retries and monitoring; none writes to the existing forecast collections.
 6. Pass unit, Firestore emulator, frontend, integration and operational tests before deployment.
 
 The existing forecast routes, daily job, archive and model governance remain unchanged.
