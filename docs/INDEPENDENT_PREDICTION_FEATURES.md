@@ -80,15 +80,16 @@ Unsettled matches remain pending. Settlement never edits the original prediction
 
 The current feature branch contains the provider-neutral agreement decision function,
 high-confidence candidate builder, isolated append-only publication and settlement
-storage, a default-off daily-job integration, a read-only date endpoint and focused
-tests. It does not contain provider network adapters, a three-provider collection
-schedule, or new website pages yet. No external provider data is being collected.
+storage, a default-off daily-job integration, a read-only date endpoint, and a separate
+high-confidence website page with date selection and Saturday/Sunday shortcuts. It does
+not yet contain provider network adapters, a three-provider collection schedule, or
+the external-agreement website page. No external provider data is being collected.
 
 Before public activation:
 - Obtain and record written public-display/storage rights for each external provider.
 - Confirm all three provider models and fixture coverage are independent and compatible.
 - Add provider adapters and an auditable date-based collection process.
-- Build the two separate date-calendar pages and verify their browser/API behavior.
+- Build the external-agreement date-calendar page and verify both pages' browser/API behavior.
 - Validate high-confidence live performance before setting HIGH_CONFIDENCE_ENABLED=true.
 - Complete the existing Cloud Armor/load-balancer readiness work before expanding the
   public API surface in production.
