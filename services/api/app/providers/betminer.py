@@ -155,6 +155,9 @@ def fetch_predictions_for_date(
         ]
         if not valid_scores:
             continue
+        generated_at = (payload.get("meta") or {}).get("generated_at")
+        if not isinstance(generated_at, str) or not generated_at.strip():
+            continue
         best = max(valid_scores, key=lambda item: float(item["model_prob"]))
         output.append({
             "provider_id": PROVIDER_ID,
@@ -168,7 +171,7 @@ def fetch_predictions_for_date(
             "predicted_score": best["selection"],
             "predicted_score_probability": float(best["model_prob"]),
             "observed_at": observed_at,
-            "provider_updated_at": (payload.get("meta") or {}).get("generated_at"),
+            "provider_updated_at": generated_at,
             "model_source": "raw",
             "source_url": "https://betminer.co.uk/documentation/",
             "attribution_url": "https://betminer.co.uk/",
