@@ -107,7 +107,7 @@ def save_agreement_observations(connection, observations: Iterable[Mapping[str, 
         prediction_id = observation.get("provider_prediction_id")
         observed_at = observation.get("observed_at")
         score = observation.get("predicted_score")
-        if not all(isinstance(item, str) and item.strip() for item in (provider, prediction_id, observed_at, score)):
+        if not all(isinstance(item, str) and item.strip() for item in (provider, prediction_id, observed_at, score, observation.get("provider_updated_at"))):
             raise ValueError("Provider observation is missing required provenance fields.")
         try:
             observed_timestamp = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
