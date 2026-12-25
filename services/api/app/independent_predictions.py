@@ -5,6 +5,7 @@ No network, storage, scheduler, or publication side effects are performed here.
 from __future__ import annotations
 
 import re
+from math import isfinite
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
@@ -31,6 +32,7 @@ class FixtureIdentity:
     match_date: str
     home_team: str
     away_team: str
+    kickoff_utc: str
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "FixtureIdentity":
@@ -39,11 +41,18 @@ class FixtureIdentity:
         if not isinstance(date_value, str):
             raise ValueError("Fixture match_date must be an ISO date.")
         date.fromisoformat(date_value)
+        kickoff_value = value.get("kickoff_time")
+        if not isinstance(kickoff_value, str):
+            raise ValueError("Fixture kickoff_time is required for pre-match validation.")
+        kickoff = _utc(kickoff_value)
+        if kickoff.date().isoformat() != date_value:
+            raise ValueError("Fixture kickoff date does not match match_date.")
         return cls(
             competition=_normalise_name(value.get("competition")),
             match_date=date_value,
             home_team=_normalise_name(value.get("home_team")),
             away_team=_normalise_name(value.get("away_team")),
+            kickoff_utc=kickoff.isoformat(),
         )
 
 
@@ -73,6 +82,8 @@ def evaluate_three_source_agreement(
         raise ValueError("max_age_hours must be positive.")
 
     current = _utc(now)
+    if current >= _utc(identity.kickoff_utc):
+        return AgreementDecision(False, None, identity, 0, "Fixture has already kicked off; pre-match publication is closed.")
     seen: set[str] = set()
     scores: list[str] = []
     for observation in observations:
@@ -164,11 +175,13 @@ def evaluate_high_confidence_candidate(
     except (KeyError, TypeError, ValueError):
         return HighConfidenceDecision(False, None, None, probability, agreeing, "Out-of-sample calibration evidence is incomplete.")
 
-    if sample_count < policy.min_calibration_samples:
+    if not all(isfinite(value) for value in (ece, brier, baseline_brier, lower_bound, probability)):
+        reason = "Calibration evidence contains a non-finite value."
+    elif sample_count < policy.min_calibration_samples:
         reason = "Insufficient settled out-of-sample calibration sample."
     elif not 0 <= ece <= policy.max_expected_calibration_error:
         reason = "Calibration error exceeds the approved limit."
-    elif not 0 <= brier < baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score if baseline_brier > 0 else True:
+    elif baseline_brier <= 0 or brier < 0 or brier >= baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score:
         reason = "Brier score does not sufficiently outperform the matched baseline."
     elif not policy.min_accuracy_lower_bound <= lower_bound <= 1:
         reason = "Accuracy confidence bound does not meet the approved limit."
