@@ -224,7 +224,7 @@ class HighConfidenceTests(unittest.TestCase):
         self.assertEqual(result[0]["probability"], 0.76)
         self.assertEqual(result[0]["supporting_models"], sorted(models))
 
-    def test_builder_rejects_stale_source_checksum(self):
+    def test_builder_returns_empty_without_fresh_sources(self):
         result = build_high_confidence_candidates(
             [], {}, [], forecast_date="2026-12-25", now=NOW
         )
