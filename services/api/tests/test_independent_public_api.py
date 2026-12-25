@@ -34,8 +34,10 @@ class IndependentPublicApiTests(unittest.TestCase):
             "agreed_score": "3-1",
         }
         save_agreement_publication(self.connection, publication)
+        from app.independent_storage import list_agreement_publications
+        publication_id = list_agreement_publications(self.connection, "2027-01-10")[0]["publication_id"]
         save_independent_settlement(self.connection, {
-            "board_type": "agreement", "snapshot_id": "publication-1",
+            "board_type": "agreement", "snapshot_id": publication_id,
             "match_date": "2027-01-10", "version": 1,
             "settled_at": "2027-01-10T18:00:00Z", "actual_score": "3-1", "is_correct": True,
         })
