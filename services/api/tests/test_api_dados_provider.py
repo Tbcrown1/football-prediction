@@ -47,6 +47,14 @@ class ApiDadosAdapterTests(unittest.TestCase):
         self.assertEqual(rows[0]["provider_id"], "api_dados")
         self.assertEqual(len(calls), 2)
 
+    def test_enforces_safe_per_date_request_budget(self):
+        matches = [dict(self.match, id=f"mt_{index}") for index in range(61)]
+        def opener(request, timeout):
+            return FakeResponse({"data": matches, "paging": {"next_cursor": None}})
+        from app.providers.api_dados import ProviderUnavailable
+        with self.assertRaises(ProviderUnavailable):
+            fetch_predictions_for_date("2026-12-26", api_key="test-key", now=self.now, opener=opener)
+
     def test_rejects_missing_key(self):
         with self.assertRaises(ValueError):
             fetch_predictions_for_date("2026-12-26", api_key="", now=self.now, opener=lambda *a, **k: None)
