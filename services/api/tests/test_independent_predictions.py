@@ -172,7 +172,7 @@ class HighConfidenceTests(unittest.TestCase):
         }
         models = {
             "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
-            "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
+            "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
             "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
             "ml_logistic": {"home_win": 0.77, "draw": 0.14, "away_win": 0.09},
         }
