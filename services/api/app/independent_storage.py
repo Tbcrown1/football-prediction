@@ -130,7 +130,7 @@ def save_agreement_observations(connection, observations: Iterable[Mapping[str, 
             raise ValueError("observed_at must include a timezone.")
         if not re.fullmatch(r"(0|[1-9][0-9]*)-(0|[1-9][0-9]*)", score):
             raise ValueError("predicted_score must be a valid exact scoreline.")
-        digest = sha256(f"{provider}|{prediction_id}|{observed_at}|{score}".encode()).hexdigest()
+        digest = sha256(f"{provider}|{prediction_id}|{observed_at}|{observation.get('provider_updated_at')}|{score}".encode()).hexdigest()
         payload = {**dict(observation), "fixture_key": fixture_key, "record_id": digest}
         inserted += int(_append(
             connection, "independent_agreement_observations",
