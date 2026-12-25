@@ -225,7 +225,12 @@ def independent_agreement_by_date(match_date: str):
             key = settlement.get("snapshot_id")
             if key and (key not in latest_settlement or int(settlement.get("version", 0)) > int(latest_settlement[key].get("version", 0))):
                 latest_settlement[key] = settlement
-        items = list(latest_by_fixture.values())
+        # A withdrawal is an append-only event: hide it from the active board while
+        # retaining the previous publication and its eventual settlement for audit.
+        items = [
+            item for item in latest_by_fixture.values()
+            if item.get("publication_status", "published") != "withdrawn"
+        ]
         for item in items:
             result = latest_settlement.get(item.get("publication_id"))
             item["settlement_status"] = ("correct" if result.get("is_correct") else "incorrect") if result else "pending"
