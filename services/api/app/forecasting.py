@@ -393,6 +393,7 @@ def chronological_holdout_backtest(
             "outcome_hits": 0,
             "target_dates": set(),
             "calibration": {key: [] for key in outcomes},
+            "top_selection": {key: [] for key in outcomes},
         }
         for name in model_names
     }
@@ -470,6 +471,11 @@ def chronological_holdout_backtest(
                 )
             for index, key in enumerate(outcomes):
                 metrics["calibration"][key].append((probs[index], 1.0 if index == actual_idx else 0.0))
+            selected_index = max(range(3), key=lambda index: probs[index])
+            selected_outcome = outcomes[selected_index]
+            metrics["top_selection"][selected_outcome].append(
+                (probs[selected_index], 1.0 if selected_index == actual_idx else 0.0)
+            )
 
     report_models = {}
     for name, metrics in scored.items():
@@ -496,6 +502,37 @@ def chronological_holdout_backtest(
             calibration[outcome] = {"bins": bins, "expected_calibration_error": weighted_error}
             if pairs:
                 ece_values.append(weighted_error)
+        top_selection_calibration = {}
+        for outcome, pairs in metrics["top_selection"].items():
+            sample_count = len(pairs)
+            if not sample_count:
+                continue
+            successes = sum(hit for _, hit in pairs)
+            accuracy = successes / sample_count
+            brier = sum((probability - hit) ** 2 for probability, hit in pairs) / sample_count
+            baseline_brier = accuracy * (1.0 - accuracy)
+            ece = 0.0
+            for bin_index in range(calibration_bins):
+                lower = bin_index / calibration_bins
+                upper = (bin_index + 1) / calibration_bins
+                selected = [pair for pair in pairs if lower <= pair[0] < upper or
+                            (bin_index == calibration_bins - 1 and pair[0] == 1.0)]
+                if selected:
+                    predicted = sum(pair[0] for pair in selected) / len(selected)
+                    observed = sum(pair[1] for pair in selected) / len(selected)
+                    ece += len(selected) / sample_count * abs(predicted - observed)
+            z = 1.96
+            z2 = z * z
+            denominator = 1.0 + z2 / sample_count
+            centre = accuracy + z2 / (2.0 * sample_count)
+            margin = z * sqrt(accuracy * (1.0 - accuracy) / sample_count + z2 / (4.0 * sample_count * sample_count))
+            top_selection_calibration[outcome] = {
+                "sample_count": sample_count,
+                "expected_calibration_error": ece,
+                "brier_score": brier,
+                "baseline_brier_score": baseline_brier,
+                "accuracy_lower_bound": max(0.0, (centre - margin) / denominator),
+            }
         report_models[name] = {
             "evaluated_matches": count,
             "evaluated_unique_dates": len(metrics["target_dates"]),
@@ -521,6 +558,7 @@ def chronological_holdout_backtest(
             ),
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
             "calibration": calibration,
+            "top_selection_calibration": top_selection_calibration,
             "mean_expected_calibration_error": sum(ece_values) / len(ece_values) if ece_values else None,
         }
     return {
