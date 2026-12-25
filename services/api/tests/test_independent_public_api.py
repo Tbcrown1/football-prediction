@@ -9,6 +9,7 @@ from app.independent_storage import (
     initialize_independent_storage,
     save_agreement_publication,
     save_high_confidence_snapshot,
+    save_independent_settlement,
 )
 
 
@@ -33,11 +34,18 @@ class IndependentPublicApiTests(unittest.TestCase):
             "agreed_score": "3-1",
         }
         save_agreement_publication(self.connection, publication)
+        save_independent_settlement(self.connection, {
+            "board_type": "agreement", "snapshot_id": "publication-1",
+            "match_date": "2027-01-10", "version": 1,
+            "settled_at": "2027-01-10T18:00:00Z", "actual_score": "3-1", "is_correct": True,
+        })
         with patch.object(main, "connect", return_value=self.connection):
             result = main.independent_agreement_by_date("2027-01-10")
         self.assertEqual(result["date"], "2027-01-10")
         self.assertTrue(result["published"])
         self.assertEqual(result["items"][0]["agreed_score"], "3-1")
+        self.assertEqual(result["items"][0]["settlement_status"], "correct")
+        self.assertEqual(result["items"][0]["actual_score"], "3-1")
 
     def test_high_confidence_endpoint_is_separate(self):
         snapshot = {
