@@ -134,7 +134,7 @@ class HighConfidenceTests(unittest.TestCase):
             "models": {"poisson": {"top_selection_calibration": {"home": {
                 "sample_count": 420, "expected_calibration_error": .03,
                 "brier_score": .15, "baseline_brier_score": .17,
-                "accuracy_lower_bound": .66,
+                "accuracy_lower_bound": .66, "probability_threshold": .65,
             }}}},
         }
         extracted = extract_holdout_high_confidence_calibration(holdout)
