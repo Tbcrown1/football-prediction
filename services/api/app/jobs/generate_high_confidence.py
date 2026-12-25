@@ -31,7 +31,7 @@ def _load_calibration_archive(connection, limit: int = MAX_ARCHIVE_CALIBRATION_R
     limit = max(1, min(int(limit), MAX_ARCHIVE_CALIBRATION_RECORDS))
     if isinstance(connection, sqlite3.Connection):
         rows = connection.execute(
-            "SELECT match_id, forecast_json FROM forecast_archive ORDER BY generated_at DESC LIMIT ?",
+            "SELECT match_id, generated_at, forecast_json FROM forecast_archive ORDER BY generated_at DESC LIMIT ?",
             (limit,),
         ).fetchall()
         result = []
@@ -40,7 +40,7 @@ def _load_calibration_archive(connection, limit: int = MAX_ARCHIVE_CALIBRATION_R
                 forecast = json.loads(row["forecast_json"])
             except (TypeError, ValueError, json.JSONDecodeError):
                 continue
-            result.append({"match_id": row["match_id"], "forecast": forecast})
+            result.append({"match_id": row["match_id"], "generated_at": row["generated_at"], "forecast": forecast})
         return result
 
     from google.cloud import firestore
@@ -50,7 +50,7 @@ def _load_calibration_archive(connection, limit: int = MAX_ARCHIVE_CALIBRATION_R
         .limit(limit)
     )
     return [
-        {"match_id": row.get("match_id"), "forecast": row.get("forecast", {})}
+        {"match_id": row.get("match_id"), "generated_at": row.get("generated_at"), "forecast": row.get("forecast", {})}
         for document in query.stream()
         if isinstance((row := document.to_dict() or {}).get("forecast"), dict)
     ]
