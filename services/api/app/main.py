@@ -212,8 +212,14 @@ def independent_agreement_by_date(match_date: str):
     try:
         initialize(connection)
         initialize_independent_storage(connection)
-        items = list_agreement_publications(connection, target_date)
-        items.sort(key=lambda item: (item.get("published_at", ""), item.get("competition", ""), item.get("home_team", "")))
+        all_versions = list_agreement_publications(connection, target_date)
+        latest_by_fixture = {}
+        for item in all_versions:
+            key = str(item.get("fixture_key") or "")
+            if key and (key not in latest_by_fixture or int(item.get("version", 0)) > int(latest_by_fixture[key].get("version", 0))):
+                latest_by_fixture[key] = item
+        items = list(latest_by_fixture.values())
+        items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
         return {
             "date": target_date,
             "items": items,
