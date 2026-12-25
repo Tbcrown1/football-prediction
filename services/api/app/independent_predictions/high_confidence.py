@@ -109,3 +109,156 @@ def evaluate_high_confidence_candidate(
         "probability": min(supporting_probabilities),
         "supporting_models": sorted(supporting_models),
     }
+
+
+
+def build_high_confidence_candidates(
+    snapshots: list[dict],
+    evaluation: Mapping,
+    source_health: list[Mapping],
+    *,
+    forecast_date: str,
+    now: datetime | None = None,
+    max_evaluation_age_days: int = 7,
+) -> list[dict]:
+    """Build isolated 1X2 selections from fresh immutable candidate snapshots.
+
+    Uses only the existing chronological 1X2 rolling/holdout evidence. It deliberately
+    does not label correct-score, BTTS or totals markets high-confidence because those
+    markets do not yet have equivalent independent promotion evidence.
+    """
+    from datetime import date, timedelta
+    import hashlib
+
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("now must be timezone-aware.")
+    current = current.astimezone(timezone.utc)
+    try:
+        target_date = date.fromisoformat(forecast_date)
+        evaluated_at = datetime.fromisoformat(
+            str(evaluation.get("evaluated_at", "")).replace("Z", "+00:00")
+        )
+    except (TypeError, ValueError):
+        return []
+    if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
+        return []
+    evaluated_at = evaluated_at.astimezone(timezone.utc)
+    if evaluated_at > current or current - evaluated_at > timedelta(days=max_evaluation_age_days):
+        return []
+
+    report = evaluation.get("report")
+    if not isinstance(report, Mapping):
+        return []
+    rolling_models = report.get("models")
+    holdout_report = report.get("holdout_validation")
+    holdout_models = holdout_report.get("models") if isinstance(holdout_report, Mapping) else None
+    if not isinstance(rolling_models, Mapping) or not isinstance(holdout_models, Mapping):
+        return []
+
+    evidence = {
+        model: {"rolling": rolling, "holdout": holdout_models.get(model)}
+        for model, rolling in rolling_models.items()
+        if isinstance(rolling, Mapping) and isinstance(holdout_models.get(model), Mapping)
+    }
+    fresh_sources = {
+        item.get("source_url"): item
+        for item in source_health
+        if item.get("fresh") is True and item.get("source_url")
+    }
+    if not fresh_sources:
+        return []
+
+    selected = []
+    for snapshot in snapshots:
+        if snapshot.get("forecast_date") != forecast_date:
+            continue
+        match_id = snapshot.get("match_id")
+        forecast = snapshot.get("forecast")
+        if not match_id or not isinstance(forecast, Mapping):
+            continue
+        fixture_date = forecast.get("match_date")
+        if not isinstance(fixture_date, str):
+            continue
+        try:
+            parsed_fixture_date = date.fromisoformat(fixture_date)
+        except ValueError:
+            continue
+        if parsed_fixture_date < target_date:
+            continue
+
+        provenance = forecast.get("source_provenance")
+        if not isinstance(provenance, Mapping):
+            continue
+        source = fresh_sources.get(provenance.get("source_url"))
+        if not source or not provenance.get("source_checksum"):
+            continue
+        if provenance["source_checksum"] != source.get("checksum"):
+            continue
+
+        kickoff_value = snapshot.get("kickoff_time")
+        if fixture_date == forecast_date:
+            try:
+                kickoff = datetime.fromisoformat(str(kickoff_value).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if kickoff.tzinfo is None or kickoff.utcoffset() is None:
+                continue
+            if kickoff.astimezone(timezone.utc) <= current:
+                continue
+
+        probabilities = {}
+        for model in ("poisson", "dixon_coles", "elo", "ml_logistic"):
+            result = forecast.get(model)
+            if not isinstance(result, Mapping):
+                continue
+            try:
+                values = {key: float(result[key]) for key in ("home_win", "draw", "away_win")}
+            except (KeyError, TypeError, ValueError):
+                continue
+            probabilities[model] = values
+
+        decision = evaluate_high_confidence_candidate(
+            probabilities,
+            evidence,
+            kickoff_at=(
+                kickoff_value if isinstance(kickoff_value, str) and "T" in kickoff_value
+                else f"{fixture_date}T23:59:59+00:00"
+            ),
+            data_fresh=True,
+            now=current,
+        )
+        if not decision.get("eligible"):
+            continue
+
+        identity = "|".join((
+            str(match_id), forecast_date, str(snapshot.get("model_version") or "unknown"),
+            str(decision["selection"]), "high-confidence-1x2-v1",
+        ))
+        publication_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        selected.append({
+            "publication_id": publication_id,
+            "match_id": match_id,
+            "forecast_date": forecast_date,
+            "match_date": fixture_date,
+            "kickoff_time": kickoff_value,
+            "competition": snapshot.get("competition"),
+            "home_team": snapshot.get("home_team"),
+            "away_team": snapshot.get("away_team"),
+            "selection": decision["selection"],
+            "probability": decision["probability"],
+            "supporting_models": decision["supporting_models"],
+            "model_version": snapshot.get("model_version"),
+            "generated_at": snapshot.get("generated_at"),
+            "published_at": current.isoformat(),
+            "source_provenance": dict(provenance),
+            "publication_status": "candidate",
+        })
+
+    selected.sort(key=lambda item: (
+        -float(item["probability"]),
+        str(item["match_date"]),
+        str(item.get("kickoff_time") or ""),
+        str(item.get("competition") or "").casefold(),
+    ))
+    return selected
