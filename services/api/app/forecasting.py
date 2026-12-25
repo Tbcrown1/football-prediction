@@ -535,7 +535,7 @@ def chronological_holdout_backtest(
                 "brier_score": brier,
                 "baseline_brier_score": baseline_brier,
                 "accuracy_lower_bound": max(0.0, (centre - margin) / denominator),
-                "probability_threshold": HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY,
+                "probability_threshold": TOP_SELECTION_CALIBRATION_PROBABILITY_FLOOR,
             }
         report_models[name] = {
             "evaluated_matches": count,
