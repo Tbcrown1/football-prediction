@@ -185,6 +185,9 @@ def build_high_confidence_calibration(
     outcome was the selected class. ECE, binary Brier skill and a 95% Wilson
     accuracy lower bound are computed on that exact selected-prediction sample.
     """
+    model_families = tuple(str(name) for name in model_families)
+    if not model_families or len(set(model_families)) != len(model_families):
+        raise ValueError("model_families must contain unique model names.")
     samples: dict[str, dict[str, list[tuple[float, int]]]] = {
         outcome: {model: [] for model in model_families}
         for outcome in ("home", "draw", "away")
