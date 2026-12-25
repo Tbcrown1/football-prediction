@@ -99,6 +99,9 @@ def evaluate_three_source_agreement(
             observed_fixture = FixtureIdentity.from_mapping(observation, require_kickoff=True)
             score = str(observation.get("predicted_score") or "")
             observed_at = _utc(observation["observed_at"])
+            provider_updated_at = observation["provider_updated_at"]
+            if not isinstance(provider_updated_at, str) or not provider_updated_at.strip():
+                raise ValueError("Provider update timestamp is required.")
         except (KeyError, TypeError, ValueError):
             return AgreementDecision(False, None, identity, len(seen), "Invalid or incomplete provider observation.")
         if (observed_fixture.competition, observed_fixture.match_date, observed_fixture.home_team, observed_fixture.away_team) != (identity.competition, identity.match_date, identity.home_team, identity.away_team):
@@ -111,6 +114,20 @@ def evaluate_three_source_agreement(
         age_hours = (current - observed_at).total_seconds() / 3600
         if age_hours < 0 or age_hours > max_age_hours:
             return AgreementDecision(False, None, identity, len(seen), "Provider observation is stale or from the future.")
+        try:
+            source_updated = _utc(provider_updated_at)
+        except ValueError:
+            from datetime import date
+            try:
+                source_date = date.fromisoformat(provider_updated_at)
+            except ValueError:
+                return AgreementDecision(False, None, identity, len(seen), "Provider update timestamp is invalid.")
+            if source_date != current.date():
+                return AgreementDecision(False, None, identity, len(seen), "Provider prediction data was not updated today.")
+        else:
+            source_age_hours = (current - source_updated).total_seconds() / 3600
+            if source_age_hours < 0 or source_age_hours > max_age_hours:
+                return AgreementDecision(False, None, identity, len(seen), "Provider prediction data is stale or future-dated.")
         provider_kickoffs.append(provider_kickoff)
         scores.append(score)
 
