@@ -1,7 +1,9 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
+from app.forecasting import TOP_SELECTION_CALIBRATION_PROBABILITY_FLOOR
 from app.independent_predictions import (
+    HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY,
     build_high_confidence_calibration,
     evaluate_high_confidence_candidate,
     evaluate_three_source_agreement,
@@ -98,6 +100,9 @@ class HighConfidenceTests(unittest.TestCase):
                     "accuracy_lower_bound": .68, "probability_threshold": .65}
             for model in self.models
         }}
+
+    def test_holdout_calibration_threshold_matches_live_selection_floor(self):
+        self.assertEqual(TOP_SELECTION_CALIBRATION_PROBABILITY_FLOOR, HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY)
 
     def test_consensus_with_per_model_calibration_passes(self):
         result = evaluate_high_confidence_candidate(self.models, self.calibration)
