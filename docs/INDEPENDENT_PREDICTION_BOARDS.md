@@ -15,7 +15,7 @@ This feature is separate from the existing governed forecast board.
 
 - Uses internal model probabilities only; it never reads external prediction tips.
 - Requires at least three model families to agree on the same 1X2 outcome.
-- Builds calibration separately for each model and each outcome from immutable archived forecasts matched to trusted settled results. Each agreeing model must have at least 300 settled top-selection observations, expected calibration error <= 0.05, binary Brier skill at least 1% better than the same-sample constant baseline, and a 95% Wilson accuracy lower bound >= 0.65.
+- Uses per-model, per-outcome top-selection calibration from the existing chronological walk-forward holdout first; if that report is unavailable or stale, it falls back to immutable archived forecasts matched to trusted settled results. Each agreeing model must have at least 300 top-selection observations, expected calibration error <= 0.05, binary Brier skill at least 1% better than the same-sample constant baseline, and a 95% Wilson accuracy lower bound >= 0.65.
 - Requires average probability among agreeing models >= 0.70.
 - These are conservative initial policy defaults, not claims that the models currently pass. No candidate is publishable without a real calibration report.
 - The initial selection market is 1X2 only. Exact-score and goal-market high-confidence labels will require their own market-specific calibration and evidence.
