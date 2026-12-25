@@ -109,7 +109,7 @@ def fetch_predictions_for_date(
             home = item.get("home")
             away = item.get("away")
             prediction_id = item.get("id")
-            if not all(isinstance(value, str) and value.strip() for value in (competition, home, away, prediction_id)):
+            if not all(isinstance(value, str) and value.strip() for value in (competition, home, away, prediction_id, item.get("updatedAt"))):
                 continue
             output.append({
                 "provider_id": PROVIDER_ID,
