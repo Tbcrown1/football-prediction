@@ -61,6 +61,7 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
             "away_team": "Emulator Beta",
             "predicted_score": "3-1",
             "observed_at": "2026-12-25T09:00:00+00:00",
+            "provider_updated_at": "2026-12-25",
         }
         self.assertEqual(save_agreement_observations(self.db, [observation]), 1)
         self.assertEqual(save_agreement_observations(self.db, [observation]), 0)
