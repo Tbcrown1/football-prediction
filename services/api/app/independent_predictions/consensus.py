@@ -40,7 +40,10 @@ def _identity_text(value: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Fixture identity fields must be non-empty strings.")
     normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
-    return " ".join(re.findall(r"[a-z0-9]+", normalized.casefold()))
+    result = " ".join(re.findall(r"[a-z0-9]+", normalized.casefold()))
+    if not result:
+        raise ValueError("Fixture identity fields must contain letters or digits.")
+    return result
 
 
 def canonical_fixture_key(prediction: SourcePrediction) -> tuple[str, str, str, str]:
@@ -68,17 +71,24 @@ def evaluate_three_source_agreement(
 ) -> dict:
     """Return a publication decision; partial or stale evidence never qualifies."""
     rows = list(predictions)
-    if len(required_providers) != 3 or len({p.strip().casefold() for p in required_providers}) != 3:
-        raise ValueError("Exactly three distinct required providers must be configured.")
+    if (
+        len(required_providers) != 3
+        or any(not isinstance(provider, str) or not provider.strip() for provider in required_providers)
+        or len({provider.strip().casefold() for provider in required_providers}) != 3
+    ):
+        raise ValueError("Exactly three non-empty, distinct required providers must be configured.")
     if freshness_hours <= 0:
         raise ValueError("freshness_hours must be positive.")
     required = {provider.strip().casefold() for provider in required_providers}
+    if any(not isinstance(row, SourcePrediction) or not isinstance(row.provider, str) or not row.provider.strip() for row in rows):
+        return {"publish": False, "reason": "invalid_provider_prediction", "agreed_score": None}
     found = [row.provider.strip().casefold() for row in rows]
     if len(rows) != 3 or set(found) != required or len(set(found)) != 3:
         return {"publish": False, "reason": "missing_or_duplicate_provider", "agreed_score": None}
 
     reference_key = None
     scorelines: set[tuple[int, int]] = set()
+    kickoff_times: list[datetime] = []
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None or current.utcoffset() is None:
         raise ValueError("now must be timezone-aware.")
@@ -96,6 +106,7 @@ def evaluate_three_source_agreement(
             reference_key = key
         elif key != reference_key:
             return {"publish": False, "reason": "fixture_identity_mismatch", "agreed_score": None}
+        kickoff_times.append(kickoff)
         if kickoff <= current:
             return {"publish": False, "reason": "match_not_upcoming", "agreed_score": None}
         if captured > current + timedelta(minutes=5):
@@ -104,6 +115,8 @@ def evaluate_three_source_agreement(
             return {"publish": False, "reason": "stale_provider_prediction", "agreed_score": None}
         scorelines.add((row.home_goals, row.away_goals))
 
+    if (max(kickoff_times) - min(kickoff_times)) > timedelta(minutes=15):
+        return {"publish": False, "reason": "kickoff_time_mismatch", "agreed_score": None}
     if len(scorelines) != 1:
         return {"publish": False, "reason": "scoreline_disagreement", "agreed_score": None}
     home, away = next(iter(scorelines))
