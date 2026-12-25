@@ -71,6 +71,18 @@ class IndependentSettlementTests(unittest.TestCase):
         self.assertFalse(outcomes["agreement"])
         self.assertFalse(outcomes["high_confidence"])
 
+    def test_dry_run_reports_without_writing_settlement_events(self):
+        publication = {"publication_id": "publication-dry", "match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea", "version": 1,
+            "published_at": "2027-01-09T10:00:00Z", "agreed_score": "3-1"}
+        save_agreement_publication(self.db, publication)
+        result = {"match_id": "m-dry", "competition": "English Premier League", "match_date": "2027-01-10",
+            "home_team": "Arsenal", "away_team": "Chelsea", "home_goals": 3, "away_goals": 1}
+        summary = settle_for_date(self.db, "2027-01-10", [result], now=self.now, dry_run=True)
+        self.assertEqual(summary["settled"], 0)
+        self.assertEqual(summary["would_settle"], 1)
+        self.assertEqual(list_independent_settlements(self.db, "2027-01-10"), [])
+
     def test_ambiguous_fixture_is_not_settled(self):
         publication = {"publication_id": "publication-3", "match_date": "2027-01-10",
             "fixture_key": "premier league|2027-01-10|arsenal|chelsea", "version": 1,
