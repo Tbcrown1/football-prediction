@@ -55,6 +55,7 @@ def settle_for_date(
     trusted_results: Iterable[Mapping[str, Any]],
     *,
     now: datetime,
+    dry_run: bool = False,
 ) -> dict[str, int]:
     """Settle latest snapshots only when a trusted completed result is available."""
     if now.tzinfo is None:
@@ -89,6 +90,7 @@ def settle_for_date(
 
     settled = 0
     pending = 0
+    would_settle = 0
 
     for publication in latest_agreements.values():
         snapshot_id = str(publication.get("publication_id") or "")
@@ -102,7 +104,7 @@ def settle_for_date(
         if previous and previous.get("actual_score") == actual_score:
             continue
         version = int(previous.get("version", 0)) + 1 if previous else 1
-        settled += int(save_independent_settlement(connection, {
+        settlement = {
             "board_type": "agreement",
             "snapshot_id": snapshot_id,
             "match_date": match_date,
@@ -112,7 +114,11 @@ def settle_for_date(
             "is_correct": actual_score == publication.get("agreed_score"),
             "result_source_url": result.get("source_url"),
             "result_source_checksum": result.get("source_checksum"),
-        }))
+        }
+        if dry_run:
+            would_settle += 1
+        else:
+            settled += int(save_independent_settlement(connection, settlement))
 
     for snapshot in high_confidence:
         snapshot_id = str(snapshot.get("snapshot_id") or "")
@@ -126,7 +132,7 @@ def settle_for_date(
         if previous and previous.get("actual_score") == actual_score:
             continue
         version = int(previous.get("version", 0)) + 1 if previous else 1
-        settled += int(save_independent_settlement(connection, {
+        settlement = {
             "board_type": "high_confidence",
             "snapshot_id": snapshot_id,
             "match_date": match_date,
@@ -137,9 +143,13 @@ def settle_for_date(
             "is_correct": actual_outcome == snapshot.get("selection"),
             "result_source_url": result.get("source_url"),
             "result_source_checksum": result.get("source_checksum"),
-        }))
+        }
+        if dry_run:
+            would_settle += 1
+        else:
+            settled += int(save_independent_settlement(connection, settlement))
 
-    return {"settled": settled, "pending": pending}
+    return {"settled": settled, "pending": pending, "would_settle": would_settle}
 
 
 def run(*, days_back: int = 90) -> dict[str, Any]:
@@ -166,15 +176,17 @@ def run(*, days_back: int = 90) -> dict[str, Any]:
         by_date: dict[str, list[Mapping[str, Any]]] = {}
         for row in trusted:
             by_date.setdefault(str(row["match_date"]), []).append(row)
-        totals = {"dates_checked": 0, "settled": 0, "pending": 0}
+        dry_run = os.getenv("INDEPENDENT_BOARDS_DRY_RUN", "false").strip().lower() == "true"
+        totals = {"dates_checked": 0, "settled": 0, "pending": 0, "would_settle": 0}
         for match_date, rows in by_date.items():
-            result = settle_for_date(connection, match_date, rows, now=now)
+            result = settle_for_date(connection, match_date, rows, now=now, dry_run=dry_run)
             totals["dates_checked"] += 1
             totals["settled"] += result["settled"]
             totals["pending"] += result["pending"]
         return {
             **totals,
             "trusted_completed_results": len(trusted),
+            "dry_run": dry_run,
             "note": "Only fresh-source, conflict-filtered completed results are used. Unmatched or ambiguous fixtures remain pending.",
         }
     finally:
