@@ -143,11 +143,14 @@ def evaluate_three_source_agreement(
     return AgreementDecision(True, scores[0], identity, len(seen), "All three approved providers agree.")
 
 
+HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY = 0.65
+
+
 @dataclass(frozen=True)
 class HighConfidencePolicy:
     min_calibration_samples: int = 300
     min_prediction_probability: float = 0.70
-    min_individual_probability: float = 0.65
+    min_individual_probability: float = HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY
     max_expected_calibration_error: float = 0.05
     min_brier_skill_score: float = 0.01
     min_accuracy_lower_bound: float = 0.65
@@ -232,7 +235,8 @@ def build_high_confidence_calibration(
             if probabilities is None:
                 continue
             selected = max(probabilities, key=probabilities.get)
-            samples[selected][model_name].append((probabilities[selected], int(selected == actual)))
+            if probabilities[selected] >= HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY:
+                samples[selected][model_name].append((probabilities[selected], int(selected == actual)))
 
     report: dict[str, dict[str, dict[str, float | int]]] = {}
     for outcome, model_samples in samples.items():
@@ -304,6 +308,7 @@ def extract_holdout_high_confidence_calibration(
                     "brier_score": float(evidence["brier_score"]),
                     "baseline_brier_score": float(evidence["baseline_brier_score"]),
                     "accuracy_lower_bound": float(evidence["accuracy_lower_bound"]),
+                    "probability_threshold": float(evidence["probability_threshold"]),
                 }
             except (KeyError, TypeError, ValueError):
                 continue
@@ -354,6 +359,8 @@ def evaluate_high_confidence_candidate(
 
         if not all(isfinite(value) for value in (ece, brier, baseline_brier, lower_bound)):
             reason = f"Calibration evidence for {model} contains a non-finite value."
+        elif float(evidence.get("probability_threshold", 0.0)) < policy.min_individual_probability:
+            reason = f"{model} calibration evidence does not cover the high-confidence probability range."
         elif sample_count < policy.min_calibration_samples:
             reason = f"{model} has insufficient settled calibration samples."
         elif not 0 <= ece <= policy.max_expected_calibration_error:
