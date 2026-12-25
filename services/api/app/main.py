@@ -14,6 +14,11 @@ from app.publication import (
     list_published_forecasts, list_published_forecasts_for_match_date, publication_status,
 )
 from app.time_utils import forecast_calendar_date
+from app.independent_storage import (
+    initialize_independent_storage,
+    list_agreement_publications,
+    list_high_confidence_snapshots,
+)
 
 
 class Settings(BaseSettings):
@@ -36,6 +41,8 @@ PUBLIC_PRODUCTION_PATHS = {
     "/api/v1/forecasts/today",
     "/api/v1/forecasts/by-date",
     "/api/v1/public/status",
+    "/api/v1/independent/agreement/by-date",
+    "/api/v1/independent/high-confidence/by-date",
 }
 
 
@@ -182,6 +189,56 @@ def forecasts_by_match_date(match_date: str):
             "items": items,
             "published": bool(items),
             "message": None if items else "No forecasts have passed all publication checks for this match date.",
+        }
+    finally:
+        connection.close()
+
+
+def _validated_match_date(match_date: str) -> str:
+    try:
+        parsed_date = date.fromisoformat(match_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="match_date must be an ISO calendar date (YYYY-MM-DD).") from exc
+    if parsed_date.isoformat() != match_date:
+        raise HTTPException(status_code=422, detail="match_date must use YYYY-MM-DD format.")
+    return match_date
+
+
+@app.get("/api/v1/independent/agreement/by-date")
+def independent_agreement_by_date(match_date: str):
+    """Return only immutable three-provider unanimous exact-score publications."""
+    target_date = _validated_match_date(match_date)
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_independent_storage(connection)
+        items = list_agreement_publications(connection, target_date)
+        items.sort(key=lambda item: (item.get("published_at", ""), item.get("competition", ""), item.get("home_team", "")))
+        return {
+            "date": target_date,
+            "items": items,
+            "published": bool(items),
+            "message": None if items else "No three-provider exact-score agreements have been published for this date.",
+        }
+    finally:
+        connection.close()
+
+
+@app.get("/api/v1/independent/high-confidence/by-date")
+def independent_high_confidence_by_date(match_date: str):
+    """Return only immutable internal high-confidence selections for one fixture date."""
+    target_date = _validated_match_date(match_date)
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_independent_storage(connection)
+        items = list_high_confidence_snapshots(connection, target_date)
+        items.sort(key=lambda item: (item.get("created_at", ""), item.get("competition", ""), item.get("home_team", "")))
+        return {
+            "date": target_date,
+            "items": items,
+            "published": bool(items),
+            "message": None if items else "No internal predictions have passed the high-confidence calibration gates for this date.",
         }
     finally:
         connection.close()
