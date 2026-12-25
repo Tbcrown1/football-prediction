@@ -67,6 +67,20 @@ class IndependentPublicApiTests(unittest.TestCase):
         self.assertTrue(result["published"])
         self.assertEqual(result["items"][0]["selection"], "home")
 
+    def test_agreement_endpoint_returns_latest_immutable_version_per_fixture(self):
+        common = {"match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+            "competition": "Premier League", "home_team": "Arsenal", "away_team": "Chelsea"}
+        save_agreement_publication(self.connection, {**common, "version": 1,
+            "published_at": "2026-12-25T09:00:00Z", "agreed_score": "2-1"})
+        save_agreement_publication(self.connection, {**common, "version": 2,
+            "published_at": "2026-12-25T10:00:00Z", "agreed_score": "3-1"})
+        with patch.object(main, "connect", return_value=self.connection):
+            result = main.independent_agreement_by_date("2027-01-10")
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["version"], 2)
+        self.assertEqual(result["items"][0]["agreed_score"], "3-1")
+
     def test_high_confidence_endpoint_returns_latest_model_snapshot_per_fixture(self):
         common = {"match_id": "fixture-1", "match_date": "2027-01-10",
             "competition": "Premier League", "home_team": "Arsenal", "away_team": "Chelsea",
