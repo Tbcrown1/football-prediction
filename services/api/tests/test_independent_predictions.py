@@ -1,7 +1,11 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from app.independent_predictions import evaluate_high_confidence_candidate, evaluate_three_source_agreement
+from app.independent_predictions import (
+    build_high_confidence_calibration,
+    evaluate_high_confidence_candidate,
+    evaluate_three_source_agreement,
+)
 
 
 class ThreeSourceAgreementTests(unittest.TestCase):
@@ -52,14 +56,18 @@ class ThreeSourceAgreementTests(unittest.TestCase):
         self.assertFalse(self.evaluate(rows).publishable)
 
     def test_local_fixture_clock_uses_provider_utc_kickoff_and_blocks_after_kickoff(self):
-        result = self.evaluate()
-        self.assertTrue(result.publishable)
+        self.assertTrue(self.evaluate().publishable)
         rows = self.observations()
         rows[0].pop("kickoff_time")
         self.assertFalse(self.evaluate(rows).publishable)
         after_kickoff = datetime(2027, 1, 10, 18, 0, tzinfo=timezone.utc)
         result = evaluate_three_source_agreement(self.fixture, self.observations(), approved_provider_ids=self.providers, now=after_kickoff)
         self.assertFalse(result.publishable)
+
+    def test_providers_must_agree_on_kickoff_time(self):
+        rows = self.observations()
+        rows[2]["kickoff_time"] = "2027-01-10T18:00:00Z"
+        self.assertFalse(self.evaluate(rows).publishable)
 
     def test_normalizes_case_and_whitespace_only(self):
         rows = self.observations()
@@ -78,24 +86,32 @@ class HighConfidenceTests(unittest.TestCase):
             "elo": {"home": .73, "draw": .17, "away": .10},
             "ml_logistic": {"home": .71, "draw": .18, "away": .11},
         }
-        self.calibration = {"home": {"sample_count": 500, "expected_calibration_error": .03,
-            "brier_score": .56, "baseline_brier_score": .60, "accuracy_lower_bound": .68}}
+        self.calibration = {"home": {
+            model: {"sample_count": 500, "expected_calibration_error": .03,
+                    "brier_score": .56, "baseline_brier_score": .60,
+                    "accuracy_lower_bound": .68}
+            for model in self.models
+        }}
 
-    def test_consensus_with_valid_calibration_passes(self):
+    def test_consensus_with_per_model_calibration_passes(self):
         result = evaluate_high_confidence_candidate(self.models, self.calibration)
         self.assertTrue(result.publishable)
         self.assertEqual(result.selection, "home")
         self.assertEqual(len(result.agreeing_models), 4)
 
     def test_insufficient_sample_or_poor_calibration_fails(self):
-        self.calibration["home"]["sample_count"] = 299
+        self.calibration["home"]["poisson"]["sample_count"] = 299
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
-        self.calibration["home"]["sample_count"] = 500
-        self.calibration["home"]["expected_calibration_error"] = .09
+        self.calibration["home"]["poisson"]["sample_count"] = 500
+        self.calibration["home"]["poisson"]["expected_calibration_error"] = .09
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
 
     def test_brier_must_beat_matched_baseline(self):
-        self.calibration["home"]["brier_score"] = .60
+        self.calibration["home"]["poisson"]["brier_score"] = .60
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+
+    def test_each_agreeing_model_must_meet_probability_floor(self):
+        self.models["ml_logistic"] = {"home": .64, "draw": .25, "away": .11}
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
 
     def test_disagreement_invalid_probabilities_and_missing_evidence_fail(self):
@@ -105,6 +121,27 @@ class HighConfidenceTests(unittest.TestCase):
         self.models["ml_logistic"] = {"home": 1.2, "draw": 0, "away": 0}
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
         self.assertFalse(evaluate_high_confidence_candidate(self.models, {}).publishable)
+
+    def test_calibration_builder_uses_only_settled_top_selection_samples(self):
+        records = []
+        actual = {}
+        model_names = tuple(self.models)
+        for index in range(300):
+            confidence = .9 if index < 150 else .7
+            hit = index < 135 or 150 <= index < 255
+            match_id = f"fixture-{index}"
+            probabilities = {"home_win": confidence, "draw": (1-confidence)/2, "away_win": (1-confidence)/2}
+            records.append({"match_id": match_id, "forecast": {name: probabilities for name in model_names}})
+            actual[match_id] = {"home_goals": 2, "away_goals": 0} if hit else {"home_goals": 0, "away_goals": 1}
+
+        report = build_high_confidence_calibration(records, actual)
+        evidence = report["home"]["poisson"]
+        self.assertEqual(evidence["sample_count"], 300)
+        self.assertLessEqual(evidence["expected_calibration_error"], 0.001)
+        self.assertGreater(evidence["baseline_brier_score"], evidence["brier_score"])
+        self.assertGreaterEqual(evidence["accuracy_lower_bound"], .65)
+        decision = evaluate_high_confidence_candidate(self.models, report)
+        self.assertTrue(decision.publishable)
 
 
 if __name__ == "__main__":
