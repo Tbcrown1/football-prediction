@@ -222,6 +222,12 @@ def save_independent_settlement(connection, settlement: Mapping[str, Any]) -> bo
         raise ValueError("settlement version must be a positive integer.")
     if not isinstance(settled_at, str) or not settled_at.strip():
         raise ValueError("settled_at is required.")
+    try:
+        settled_timestamp = datetime.fromisoformat(settled_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("settled_at must be an ISO timestamp.") from exc
+    if settled_timestamp.tzinfo is None:
+        raise ValueError("settled_at must include a timezone.")
     if not isinstance(actual_score, str) or not re.fullmatch(r"(0|[1-9][0-9]*)-(0|[1-9][0-9]*)", actual_score):
         raise ValueError("actual_score must be a valid exact scoreline.")
     if type(is_correct) is not bool:
