@@ -152,6 +152,9 @@ def generate_candidates(
 
 
 def run(*, forecast_date: str | None = None, limit: int = 100) -> dict[str, Any]:
+    import os
+    if os.getenv("INDEPENDENT_BOARDS_ENABLED", "false").strip().lower() != "true":
+        return {"enabled": False, "message": "Independent boards are disabled; no fixtures were evaluated or written."}
     now = datetime.now(timezone.utc)
     target_date = forecast_date or forecast_calendar_date(now)
     connection = connect()
