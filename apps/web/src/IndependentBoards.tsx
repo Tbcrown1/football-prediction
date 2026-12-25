@@ -11,7 +11,7 @@ type Agreement = {
   away_team: string;
   kickoff_time?: string;
   agreed_score: string;
-  providers?: Array<{ provider_id: string; predicted_score: string; source_url?: string }>;
+  providers?: Array<{ provider_id: string; predicted_score: string; source_url?: string; attribution_url?: string }>;
   settlement_status?: string;
   actual_score?: string | null;
 };
@@ -160,7 +160,7 @@ export default function IndependentBoards() {
               <div className="independent-match-main"><div className="independent-match-meta">{item.competition} · {kickoffLabel(item.kickoff_time)}</div><div className="independent-teams"><strong>{item.home_team}</strong><span>vs</span><strong>{item.away_team}</strong></div></div>
               <div className="independent-score"><small>AGREED SCORE</small><strong>{item.agreed_score}</strong></div>
               <div className={"settlement " + result.className}>{result.icon}<span>{result.label}</span>{item.actual_score ? <small>FT {item.actual_score}</small> : null}</div>
-              <div className="provider-agreement">{(item.providers ?? []).map((provider) => <span key={provider.provider_id}>{provider.provider_id.replaceAll("_", " ")}: <b>{provider.predicted_score}</b></span>)}</div>
+              <div className="provider-agreement">{(item.providers ?? []).map((provider) => <span key={provider.provider_id}>{provider.attribution_url ? <a href={provider.attribution_url} target="_blank" rel="noreferrer">{provider.provider_id.replaceAll("_", " ")}</a> : provider.provider_id.replaceAll("_", " ")}: <b>{provider.predicted_score}</b></span>)}</div>
             </article>;
           })}</div>
         }
