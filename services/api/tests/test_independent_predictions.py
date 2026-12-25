@@ -57,6 +57,26 @@ class ThreeSourceAgreementTests(unittest.TestCase):
         rows = [prediction(PROVIDERS[0], captured_at="2026-12-25T08:30:00"), prediction(PROVIDERS[1]), prediction(PROVIDERS[2])]
         self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "invalid_fixture_or_timestamp")
 
+    def test_kickoff_time_conflict_is_rejected(self):
+        rows = [
+            prediction(PROVIDERS[0]),
+            prediction(PROVIDERS[1], kickoff_at="2026-12-26T16:00:00+00:00"),
+            prediction(PROVIDERS[2]),
+        ]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "kickoff_time_mismatch")
+
+    def test_empty_provider_configuration_is_rejected(self):
+        with self.assertRaises(ValueError):
+            evaluate_three_source_agreement([], ("sportmonks", "", "provider_three"), now=NOW)
+
+    def test_unusable_team_name_is_rejected(self):
+        rows = [
+            prediction(PROVIDERS[0], home_team="!!!"),
+            prediction(PROVIDERS[1], home_team="!!!"),
+            prediction(PROVIDERS[2], home_team="!!!"),
+        ]
+        self.assertEqual(evaluate_three_source_agreement(rows, PROVIDERS, now=NOW)["reason"], "invalid_fixture_or_timestamp")
+
 
 class HighConfidenceTests(unittest.TestCase):
     def setUp(self):
