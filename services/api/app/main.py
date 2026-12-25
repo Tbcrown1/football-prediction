@@ -231,14 +231,36 @@ def independent_agreement_by_date(match_date: str):
             item for item in latest_by_fixture.values()
             if item.get("publication_status", "published") != "withdrawn"
         ]
+        public_items = []
         for item in items:
             result = latest_settlement.get(item.get("publication_id"))
-            item["settlement_status"] = ("correct" if result.get("is_correct") else "incorrect") if result else "pending"
-            item["actual_score"] = result.get("actual_score") if result else None
-        items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
+            providers = [
+                {
+                    "provider_id": provider.get("provider_id"),
+                    "predicted_score": provider.get("predicted_score"),
+                    "attribution_url": provider.get("attribution_url"),
+                }
+                for provider in item.get("providers", [])
+            ]
+            public_items.append({
+                "publication_id": item.get("publication_id"),
+                "version": item.get("version"),
+                "match_date": item.get("match_date"),
+                "competition": item.get("competition"),
+                "home_team": item.get("home_team"),
+                "away_team": item.get("away_team"),
+                "kickoff_time": item.get("kickoff_time"),
+                "agreed_score": item.get("agreed_score"),
+                "provider_count": item.get("provider_count"),
+                "providers": providers,
+                "published_at": item.get("published_at"),
+                "settlement_status": ("correct" if result.get("is_correct") else "incorrect") if result else "pending",
+                "actual_score": result.get("actual_score") if result else None,
+            })
+        public_items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
         return {
             "date": target_date,
-            "items": items,
+            "items": public_items,
             "published": bool(items),
             "message": None if items else "No three-provider exact-score agreements have been published for this date.",
         }
@@ -267,14 +289,27 @@ def independent_high_confidence_by_date(match_date: str):
             key = settlement.get("snapshot_id")
             if key and (key not in latest_settlement or int(settlement.get("version", 0)) > int(latest_settlement[key].get("version", 0))):
                 latest_settlement[key] = settlement
+        public_items = []
         for item in items:
             result = latest_settlement.get(item.get("snapshot_id"))
-            item["settlement_status"] = ("correct" if result.get("is_correct") else "incorrect") if result else "pending"
-            item["actual_score"] = result.get("actual_score") if result else None
-        items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
+            public_items.append({
+                "snapshot_id": item.get("snapshot_id"),
+                "match_date": item.get("match_date"),
+                "competition": item.get("competition"),
+                "home_team": item.get("home_team"),
+                "away_team": item.get("away_team"),
+                "kickoff_time": item.get("kickoff_time"),
+                "selection": item.get("selection"),
+                "probability": item.get("probability"),
+                "agreeing_models": item.get("agreeing_models"),
+                "published_at": item.get("created_at"),
+                "settlement_status": ("correct" if result.get("is_correct") else "incorrect") if result else "pending",
+                "actual_score": result.get("actual_score") if result else None,
+            })
+        public_items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
         return {
             "date": target_date,
-            "items": items,
+            "items": public_items,
             "published": bool(items),
             "message": None if items else "No internal predictions have passed the high-confidence calibration gates for this date.",
         }
