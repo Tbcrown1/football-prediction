@@ -237,6 +237,8 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
             "probability": 0.78,
             "supporting_models": ["dixon_coles", "poisson"],
             "model_version": "emulator-test-v1",
+            "evaluation_id": f"emulator-evaluation-{unique}",
+            "evaluation_at": "2026-12-24T10:00:00+00:00",
             "generated_at": "2026-12-25T08:00:00+00:00",
             "published_at": "2026-12-25T09:00:00+00:00",
             "source_provenance": {"source_url": source_url, "source_checksum": "checksum-v1"},
