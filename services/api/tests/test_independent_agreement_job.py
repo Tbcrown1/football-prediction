@@ -51,6 +51,16 @@ class IndependentAgreementJobTests(unittest.TestCase):
         self.assertEqual(rows[0]["agreed_score"], "3-1")
         self.assertEqual(rows[0]["provider_count"], 3)
 
+    def test_dry_run_never_writes_publications(self):
+        from unittest.mock import patch
+        with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+             patch("app.jobs.run_independent_agreement.fetch_betminer", return_value=[self.betminer]), \
+             patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=[self.exactscore]):
+            result = collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now, dry_run=True)
+        self.assertEqual(result["would_publish_in_dry_run"], 1)
+        self.assertEqual(result["newly_published"], 0)
+        self.assertEqual(list_agreement_publications(self.db, "2026-12-26"), [])
+
     def test_one_provider_disagreement_blocks_publication(self):
         from unittest.mock import patch
         dissent = {**self.exactscore, "predicted_score": "2-1"}
