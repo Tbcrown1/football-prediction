@@ -17,11 +17,28 @@ competition/team names require a reviewed canonical mapping; fuzzy matching is n
 publication rule. Predictions are immutable after kickoff/publication. Revisions must
 be represented as separately versioned audit events, never silent overwrites.
 
-The first two investigated API candidates are Sportmonks and API Dados Futebol. A
-third independent provider with exact-score API coverage and acceptable licensing has
-not yet been verified. Consequently, provider collection and public publication remain
-disabled until the third provider is verified and credentials are configured securely.
-No credentials belong in source control or frontend bundles.
+Provider and licensing review (25 December 2026):
+
+- Sportmonks exposes a documented Correct Score probability market and official API.
+  Its current Terms of Service and enterprise licensing guidance make public display,
+  caching and redistribution dependent on the applicable written plan/permission.
+- API Dados Futebol exposes a documented most-likely-scores API. Its published terms
+  permit commercial websites and applications within plan limits, while prohibiting
+  resale or redistribution of raw data as another API/database.
+- Footlab AI exposes an official prediction API with five likely scorelines and
+  probabilities. API access requires its Elite plan. Its published terms prohibit
+  massive automated access and extraction/resale, and describe partner football data
+  as for personal use through the service. It is therefore not cleared for our public
+  website without written permission.
+- Forebet displays public correct-score predictions but no officially documented API
+  or verified permission for automated collection was found.
+
+Thus, three technically documented API candidates now exist, but only API Dados
+Futebol's published terms clearly authorize commercial website use within plan limits.
+Provider collection and public publication remain disabled until the necessary
+written display/storage rights are confirmed for each selected provider, the third
+provider is approved, and credentials are configured securely. No credentials belong
+in source control or frontend bundles.
 
 ## 2. High-confidence internal selections
 
