@@ -1,0 +1,178 @@
+"""Isolated decision rules for optional independent prediction boards.
+
+No network, storage, scheduler, or publication side effects are performed here.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Iterable, Mapping
+
+_SCORE_RE = re.compile(r"^(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$")
+
+
+def _utc(value: str | datetime) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
+    if parsed.tzinfo is None:
+        raise ValueError("Timestamp must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+def _normalise_name(value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Fixture team and competition names are required.")
+    return " ".join(value.casefold().split())
+
+
+@dataclass(frozen=True)
+class FixtureIdentity:
+    competition: str
+    match_date: str
+    home_team: str
+    away_team: str
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any]) -> "FixtureIdentity":
+        from datetime import date
+        date_value = value.get("match_date")
+        if not isinstance(date_value, str):
+            raise ValueError("Fixture match_date must be an ISO date.")
+        date.fromisoformat(date_value)
+        return cls(
+            competition=_normalise_name(value.get("competition")),
+            match_date=date_value,
+            home_team=_normalise_name(value.get("home_team")),
+            away_team=_normalise_name(value.get("away_team")),
+        )
+
+
+@dataclass(frozen=True)
+class AgreementDecision:
+    publishable: bool
+    agreed_score: str | None
+    fixture: FixtureIdentity
+    provider_count: int
+    reason: str
+
+
+def evaluate_three_source_agreement(
+    fixture: Mapping[str, Any],
+    observations: Iterable[Mapping[str, Any]],
+    *,
+    approved_provider_ids: Iterable[str],
+    now: str | datetime,
+    max_age_hours: int = 24,
+) -> AgreementDecision:
+    """Require exactly three distinct approved, fresh, unanimous score observations."""
+    identity = FixtureIdentity.from_mapping(fixture)
+    approved = {str(item).strip() for item in approved_provider_ids if str(item).strip()}
+    if len(approved) != 3:
+        return AgreementDecision(False, None, identity, 0, "Exactly three approved providers are required.")
+    if max_age_hours <= 0:
+        raise ValueError("max_age_hours must be positive.")
+
+    current = _utc(now)
+    seen: set[str] = set()
+    scores: list[str] = []
+    for observation in observations:
+        provider = str(observation.get("provider_id") or "").strip()
+        if provider not in approved:
+            continue
+        if provider in seen:
+            return AgreementDecision(False, None, identity, len(seen), "Duplicate provider observation.")
+        seen.add(provider)
+        try:
+            observed_fixture = FixtureIdentity.from_mapping(observation)
+            score = str(observation.get("predicted_score") or "")
+            observed_at = _utc(observation["observed_at"])
+        except (KeyError, TypeError, ValueError):
+            return AgreementDecision(False, None, identity, len(seen), "Invalid or incomplete provider observation.")
+        if observed_fixture != identity:
+            return AgreementDecision(False, None, identity, len(seen), "Provider fixture identity does not match.")
+        if not _SCORE_RE.fullmatch(score):
+            return AgreementDecision(False, None, identity, len(seen), "Invalid exact-score format.")
+        age_hours = (current - observed_at).total_seconds() / 3600
+        if age_hours < 0 or age_hours > max_age_hours:
+            return AgreementDecision(False, None, identity, len(seen), "Provider observation is stale or from the future.")
+        scores.append(score)
+
+    if len(seen) != 3:
+        return AgreementDecision(False, None, identity, len(seen), "All three approved providers must supply a valid prediction.")
+    if len(set(scores)) != 1:
+        return AgreementDecision(False, None, identity, len(seen), "Exact-score predictions do not unanimously agree.")
+    return AgreementDecision(True, scores[0], identity, len(seen), "All three approved providers agree.")
+
+
+@dataclass(frozen=True)
+class HighConfidencePolicy:
+    min_calibration_samples: int = 300
+    min_prediction_probability: float = 0.70
+    max_expected_calibration_error: float = 0.05
+    max_brier_score: float = 0.20
+    min_accuracy_lower_bound: float = 0.65
+    min_model_agreement: int = 3
+
+
+@dataclass(frozen=True)
+class HighConfidenceDecision:
+    publishable: bool
+    market: str | None
+    selection: str | None
+    probability: float | None
+    agreeing_models: tuple[str, ...]
+    reason: str
+
+
+def evaluate_high_confidence_candidate(
+    model_probabilities: Mapping[str, Mapping[str, float]],
+    calibration: Mapping[str, Mapping[str, Any]],
+    *,
+    policy: HighConfidencePolicy = HighConfidencePolicy(),
+) -> HighConfidenceDecision:
+    """Require model consensus and independently measured out-of-sample calibration."""
+    valid: dict[str, dict[str, float]] = {}
+    for model, values in model_probabilities.items():
+        if not isinstance(values, Mapping):
+            continue
+        if not all(isinstance(values.get(k), (int, float)) for k in ("home", "draw", "away")):
+            continue
+        numbers = {k: float(values[k]) for k in ("home", "draw", "away")}
+        if any(not 0.0 <= v <= 1.0 for v in numbers.values()):
+            continue
+        if abs(sum(numbers.values()) - 1.0) > 0.01:
+            continue
+        valid[str(model)] = numbers
+
+    if len(valid) < policy.min_model_agreement:
+        return HighConfidenceDecision(False, None, None, None, (), "Insufficient valid independent model outputs.")
+    picks = {model: max(values, key=values.get) for model, values in valid.items()}
+    counts = {selection: sum(pick == selection for pick in picks.values()) for selection in ("home", "draw", "away")}
+    selection = max(counts, key=counts.get)
+    agreeing = tuple(sorted(model for model, pick in picks.items() if pick == selection))
+    if len(agreeing) < policy.min_model_agreement:
+        return HighConfidenceDecision(False, None, None, None, agreeing, "Models do not reach the required outcome consensus.")
+
+    probability = sum(valid[model][selection] for model in agreeing) / len(agreeing)
+    evidence = calibration.get(selection, {})
+    try:
+        sample_count = int(evidence["sample_count"])
+        ece = float(evidence["expected_calibration_error"])
+        brier = float(evidence["brier_score"])
+        lower_bound = float(evidence["accuracy_lower_bound"])
+    except (KeyError, TypeError, ValueError):
+        return HighConfidenceDecision(False, None, None, probability, agreeing, "Out-of-sample calibration evidence is incomplete.")
+
+    if sample_count < policy.min_calibration_samples:
+        reason = "Insufficient settled out-of-sample calibration sample."
+    elif not 0 <= ece <= policy.max_expected_calibration_error:
+        reason = "Calibration error exceeds the approved limit."
+    elif not 0 <= brier <= policy.max_brier_score:
+        reason = "Brier score exceeds the approved limit."
+    elif not policy.min_accuracy_lower_bound <= lower_bound <= 1:
+        reason = "Accuracy confidence bound does not meet the approved limit."
+    elif probability < policy.min_prediction_probability:
+        reason = "Consensus probability is below the approved threshold."
+    else:
+        return HighConfidenceDecision(True, "1X2", selection, probability, agreeing, "Model consensus and out-of-sample calibration gates passed.")
+    return HighConfidenceDecision(False, "1X2", selection, probability, agreeing, reason)
