@@ -29,7 +29,7 @@ For the first live API smoke test, set `INDEPENDENT_BOARDS_ENABLED=true` and `IN
 The agreement job reads:
 - `API_DADOS_RAPIDAPI_KEY`
 - `BETMINER_RAPIDAPI_KEY`
-- `INDEPENDENT_BOARD_TIMEZONE` (default `Africa/Lagos`)
+- The board calendar is fixed to `Africa/Lagos` to match the website's Nigeria date navigation.
 
 No secret is required for ExactScore AI.
 
