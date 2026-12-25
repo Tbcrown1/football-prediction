@@ -9,6 +9,8 @@ from app.independent_storage import (
     save_agreement_observations,
     save_agreement_publication,
     save_high_confidence_snapshot,
+    save_independent_settlement,
+    list_independent_settlements,
 )
 
 
@@ -57,6 +59,17 @@ class IndependentStorageTests(unittest.TestCase):
         rows = list_high_confidence_snapshots(self.connection, "2027-01-10")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["selection"], "home")
+
+    def test_settlements_are_separate_append_only_events(self):
+        settlement = {"board_type": "agreement", "snapshot_id": "publication-1",
+            "match_date": "2027-01-10", "version": 1, "settled_at": "2027-01-10T18:00:00Z",
+            "actual_score": "3-1", "is_correct": True}
+        self.assertTrue(save_independent_settlement(self.connection, settlement))
+        self.assertFalse(save_independent_settlement(self.connection, settlement))
+        corrected = {**settlement, "version": 2, "actual_score": "2-1", "is_correct": False}
+        self.assertTrue(save_independent_settlement(self.connection, corrected))
+        rows = list_independent_settlements(self.connection, "2027-01-10", "agreement")
+        self.assertEqual(len(rows), 2)
 
     def test_rejects_invalid_provider_provenance(self):
         invalid = {**self.observation, "provider_prediction_id": ""}
