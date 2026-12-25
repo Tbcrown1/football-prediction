@@ -1,6 +1,9 @@
 import sqlite3
 import unittest
 
+from datetime import datetime, timezone
+
+from app.jobs.settle_independent_predictions import settle_for_date
 from app.independent_storage import (
     initialize_independent_storage,
     list_agreement_observations,
@@ -70,6 +73,41 @@ class IndependentStorageTests(unittest.TestCase):
         self.assertTrue(save_independent_settlement(self.connection, corrected))
         rows = list_independent_settlements(self.connection, "2027-01-10", "agreement")
         self.assertEqual(len(rows), 2)
+
+    def test_high_confidence_settlement_requires_matching_fixture_identity(self):
+        snapshot = {
+            "match_id": "fixture-identity-check",
+            "model_version": "high-confidence-v1",
+            "match_date": "2027-01-10",
+            "created_at": "2027-01-10T08:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "selection": "home",
+            "probability": .75,
+        }
+        self.assertTrue(save_high_confidence_snapshot(self.connection, snapshot))
+        mismatched_result = {
+            "match_id": "fixture-identity-check",
+            "match_date": "2027-01-10",
+            "competition": "Premier League",
+            "home_team": "Liverpool",
+            "away_team": "Chelsea",
+            "home_goals": 2,
+            "away_goals": 0,
+        }
+        result = settle_for_date(
+            self.connection,
+            "2027-01-10",
+            [mismatched_result],
+            now=datetime(2027, 1, 10, 20, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result["settled"], 0)
+        self.assertEqual(result["pending"], 1)
+        self.assertEqual(
+            list_independent_settlements(self.connection, "2027-01-10", "high_confidence"),
+            [],
+        )
 
     def test_rejects_invalid_provider_provenance(self):
         invalid = {**self.observation, "provider_prediction_id": ""}
