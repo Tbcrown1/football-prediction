@@ -97,7 +97,8 @@ export default function HighConfidencePage() {
       <div className="date-shortcuts">
         <button type="button" onClick={() => setSelectedDate(nigeriaDateKey())}>Today</button>
         <button type="button" onClick={() => setSelectedDate(shiftDate(nigeriaDateKey(), 1))}>Tomorrow</button>
-        <button type="button" onClick={() => setSelectedDate(weekendDate(nigeriaDateKey()))}>This weekend</button>
+        <button type="button" onClick={() => setSelectedDate(weekendDate(nigeriaDateKey()))}>Saturday</button>
+        <button type="button" onClick={() => setSelectedDate(shiftDate(weekendDate(nigeriaDateKey()), 1))}>Sunday</button>
         <button type="button" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))}>Previous day</button>
         <button type="button" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))}>Next day</button>
       </div>
