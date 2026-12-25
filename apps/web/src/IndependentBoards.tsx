@@ -77,8 +77,10 @@ export default function IndependentBoards() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
 
   useEffect(() => {
+    if (!ageConfirmed) return;
     let active = true;
     const load = async () => {
       try {
@@ -103,7 +105,7 @@ export default function IndependentBoards() {
     void load();
     const timer = window.setInterval(() => { void load(); }, 5 * 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [selectedDates]);
+  }, [selectedDates, ageConfirmed]);
 
   const chooseDates = (dates: string[]) => {
     setSelectedDates(dates);
@@ -111,6 +113,17 @@ export default function IndependentBoards() {
   };
   const allAgreements = boards.reduce((sum, board) => sum + board.agreements.length, 0);
   const allHighConfidence = boards.reduce((sum, board) => sum + board.highConfidence.length, 0);
+
+  if (!ageConfirmed) return <main className="independent-shell age-gate-shell">
+    <section className="age-gate-card">
+      <div className="independent-eyebrow"><span/> AGE-RESTRICTED PREDICTION CONTENT</div>
+      <div className="age-gate-number">18+</div>
+      <h1>Adults only.</h1>
+      <p>This independent predictions page includes third-party prediction content whose provider terms restrict use to adults aged 18 or older. Predictions are for analysis and entertainment, not betting advice.</p>
+      <button type="button" onClick={() => setAgeConfirmed(true)}>I confirm I am 18 or older</button>
+      <a href="/">Return to the main predictions page</a>
+    </section>
+  </main>;
 
   return <main className="independent-shell">
     <header className="independent-topbar">
@@ -185,6 +198,6 @@ export default function IndependentBoards() {
       </section>
     </section>)}
 
-    <footer className="independent-footer"><span>INDEPENDENT BOARDS · FOOTBALL PREDICTION ENGINE</span><span>Predictions are estimates, not guarantees.</span></footer>
+    <footer className="independent-footer"><span>INDEPENDENT BOARDS · FOOTBALL PREDICTION ENGINE · 18+</span><span>Predictions are estimates, not guarantees or betting advice.</span></footer>
   </main>;
 }
