@@ -53,6 +53,24 @@ class BetminerAdapterTests(unittest.TestCase):
         self.assertEqual(rows[0]["provider_id"], "betminer")
         self.assertEqual(len(calls), 3)
 
+    def test_limits_prediction_calls_to_canonical_fixtures(self):
+        calls = []
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            if "/events?" in request.full_url:
+                query = parse_qs(urlparse(request.full_url).query)
+                rows = [self.event] if query["date"][0] == "2026-12-26" else []
+                return FakeResponse({"success": True, "data": rows, "meta": {"next_cursor": None}})
+            return FakeResponse({"success": True, "data": {"model_source": "raw", "markets": {"CS": [
+                {"selection": "2-1", "model_prob": .15}
+            ]}}, "meta": {"generated_at": "2026-12-25T08:00:00Z"}})
+        target = [{"competition": "Premier League", "match_date": "2026-12-26",
+                   "home_team": "Other FC", "away_team": "Chelsea"}]
+        rows = fetch_predictions_for_date("2026-12-26", api_key="key", now=self.now,
+                                          opener=opener, target_fixtures=target)
+        self.assertEqual(rows, [])
+        self.assertEqual(len(calls), 2)
+
     def test_skips_market_blended_predictions(self):
         def opener(request, timeout):
             if "/events?" in request.full_url:
