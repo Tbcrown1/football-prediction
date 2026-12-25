@@ -1,0 +1,186 @@
+"""Separate three-provider exact-score agreement collection and publication job."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import os
+from typing import Any, Mapping
+from zoneinfo import ZoneInfo
+
+from app.independent_predictions import FixtureIdentity, evaluate_three_source_agreement
+from app.independent_storage import (
+    initialize_independent_storage,
+    list_agreement_publications,
+    save_agreement_observations,
+    save_agreement_publication,
+)
+from app.providers.api_dados import fetch_predictions_for_date as fetch_api_dados
+from app.providers.betminer import fetch_predictions_for_date as fetch_betminer
+from app.providers.exactscore_ai import fetch_predictions_for_date as fetch_exactscore_ai
+from app.storage import connect, initialize
+
+APPROVED_PROVIDERS = ("api_dados", "betminer", "exactscore_ai")
+DEFAULT_TIMEZONE = "Africa/Lagos"
+
+
+def _fixture_key(observation: Mapping[str, Any]) -> str:
+    identity = FixtureIdentity.from_mapping(observation)
+    return "|".join((identity.competition, identity.match_date, identity.home_team, identity.away_team))
+
+
+def collect_and_publish(
+    connection,
+    match_date: str,
+    *,
+    api_dados_key: str | None,
+    betminer_key: str | None,
+    now: datetime,
+    timezone_name: str = DEFAULT_TIMEZONE,
+) -> dict[str, Any]:
+    """Collect all three providers and publish only unanimous pre-match scorelines."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware.")
+    missing = [
+        name for name, value in (
+            ("API_DADOS_RAPIDAPI_KEY", api_dados_key),
+            ("BETMINER_RAPIDAPI_KEY", betminer_key),
+        ) if not isinstance(value, str) or not value.strip()
+    ]
+    if missing:
+        return {
+            "date": match_date, "enabled": False, "missing_secrets": missing,
+            "observations_stored": 0, "agreements_evaluated": 0,
+            "newly_published": 0, "message": "Provider credentials are not configured; no provider calls or publications were made.",
+        }
+
+    observations: list[dict[str, Any]] = []
+    provider_errors: dict[str, str] = {}
+    providers = (
+        ("api_dados", lambda: fetch_api_dados(match_date, api_key=api_dados_key, now=now, timezone_name=timezone_name)),
+        ("betminer", lambda: fetch_betminer(match_date, api_key=betminer_key, now=now, timezone_name=timezone_name)),
+        ("exactscore_ai", lambda: fetch_exactscore_ai(match_date, now=now, timezone_name=timezone_name)),
+    )
+    for provider_id, fetch in providers:
+        try:
+            observations.extend(fetch())
+        except Exception as exc:
+            provider_errors[provider_id] = f"{type(exc).__name__}: {exc}"
+
+    stored = save_agreement_observations(connection, observations) if observations else 0
+    if provider_errors:
+        return {
+            "date": match_date, "enabled": True,
+            "provider_observation_counts": {
+                provider: sum(1 for row in observations if row.get("provider_id") == provider)
+                for provider in APPROVED_PROVIDERS
+            },
+            "observations_stored": stored, "agreements_evaluated": 0,
+            "newly_published": 0, "provider_errors": provider_errors,
+            "message": "At least one provider failed. Partial data was retained for audit, but publication was withheld for this run.",
+        }
+
+    by_fixture: dict[str, list[dict[str, Any]]] = {}
+    for observation in observations:
+        try:
+            key = _fixture_key(observation)
+        except (TypeError, ValueError):
+            continue
+        by_fixture.setdefault(key, []).append(observation)
+
+    existing = list_agreement_publications(connection, match_date)
+    latest: dict[str, dict[str, Any]] = {}
+    for item in existing:
+        key = str(item.get("fixture_key") or "")
+        if key and (key not in latest or int(item.get("version", 0)) > int(latest[key].get("version", 0))):
+            latest[key] = item
+
+    evaluated = publishable = inserted = 0
+    withheld: dict[str, int] = {}
+    for key, group in by_fixture.items():
+        api_dados_fixture = next((row for row in group if row.get("provider_id") == "api_dados"), None)
+        if api_dados_fixture is None:
+            continue
+        evaluated += 1
+        decision = evaluate_three_source_agreement(
+            api_dados_fixture, group,
+            approved_provider_ids=APPROVED_PROVIDERS,
+            now=now,
+            max_age_hours=24,
+        )
+        if not decision.publishable:
+            withheld[decision.reason] = withheld.get(decision.reason, 0) + 1
+            continue
+        publishable += 1
+        previous = latest.get(key)
+        if previous and previous.get("agreed_score") == decision.agreed_score:
+            continue
+        version = int(previous.get("version", 0)) + 1 if previous else 1
+        providers = [
+            {
+                "provider_id": row["provider_id"],
+                "predicted_score": row["predicted_score"],
+                "probability": row.get("predicted_score_probability"),
+                "source_url": row.get("source_url"),
+                "attribution_url": row.get("attribution_url"),
+            }
+            for row in sorted(group, key=lambda row: row["provider_id"])
+            if row.get("provider_id") in APPROVED_PROVIDERS
+        ]
+        publication = {
+            "match_id": api_dados_fixture.get("provider_fixture_id"),
+            "fixture_key": key,
+            "match_date": match_date,
+            "version": version,
+            "published_at": now.astimezone(timezone.utc).isoformat(),
+            "competition": api_dados_fixture["competition"],
+            "home_team": api_dados_fixture["home_team"],
+            "away_team": api_dados_fixture["away_team"],
+            "kickoff_time": api_dados_fixture["kickoff_time"],
+            "agreed_score": decision.agreed_score,
+            "provider_count": 3,
+            "providers": providers,
+            "settlement_status": "pending",
+            "actual_score": None,
+            "decision_reason": decision.reason,
+        }
+        if save_agreement_publication(connection, publication):
+            inserted += 1
+
+    return {
+        "date": match_date,
+        "enabled": True,
+        "provider_observation_counts": {
+            provider: sum(1 for row in observations if row.get("provider_id") == provider)
+            for provider in APPROVED_PROVIDERS
+        },
+        "observations_stored": stored,
+        "agreements_evaluated": evaluated,
+        "publishable_agreements": publishable,
+        "newly_published": inserted,
+        "withheld_reasons": withheld,
+        "provider_errors": provider_errors,
+        "message": "Only unanimous, fresh, pre-kickoff exact-score agreements are published.",
+    }
+
+
+def run(*, match_date: str | None = None) -> dict[str, Any]:
+    timezone_name = os.getenv("INDEPENDENT_BOARD_TIMEZONE", DEFAULT_TIMEZONE)
+    zone = ZoneInfo(timezone_name)
+    target_date = match_date or datetime.now(zone).date().isoformat()
+    now = datetime.now(timezone.utc)
+    connection = connect()
+    try:
+        initialize(connection)
+        initialize_independent_storage(connection)
+        return collect_and_publish(
+            connection, target_date,
+            api_dados_key=os.getenv("API_DADOS_RAPIDAPI_KEY"),
+            betminer_key=os.getenv("BETMINER_RAPIDAPI_KEY"),
+            now=now,
+            timezone_name=timezone_name,
+        )
+    finally:
+        connection.close()
+
+
+if __name__ == "__main__":
+    print(run())
