@@ -1,0 +1,67 @@
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app import main
+from app.independent_storage import (
+    initialize_independent_storage,
+    save_agreement_publication,
+    save_high_confidence_snapshot,
+)
+
+
+class IndependentPublicApiTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        initialize_independent_storage(self.connection)
+
+    def tearDown(self):
+        self.connection.close()
+
+    def test_agreement_endpoint_returns_only_selected_date_publications(self):
+        publication = {
+            "match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+            "version": 1,
+            "published_at": "2026-12-25T09:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "agreed_score": "3-1",
+        }
+        save_agreement_publication(self.connection, publication)
+        with patch.object(main, "connect", return_value=self.connection):
+            result = main.independent_agreement_by_date("2027-01-10")
+        self.assertEqual(result["date"], "2027-01-10")
+        self.assertTrue(result["published"])
+        self.assertEqual(result["items"][0]["agreed_score"], "3-1")
+
+    def test_high_confidence_endpoint_is_separate(self):
+        snapshot = {
+            "match_id": "fixture-1",
+            "model_version": "high-confidence-v1",
+            "match_date": "2027-01-10",
+            "created_at": "2026-12-25T09:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "selection": "home",
+            "probability": .76,
+        }
+        save_high_confidence_snapshot(self.connection, snapshot)
+        with patch.object(main, "connect", return_value=self.connection):
+            result = main.independent_high_confidence_by_date("2027-01-10")
+        self.assertTrue(result["published"])
+        self.assertEqual(result["items"][0]["selection"], "home")
+
+    def test_date_validation_rejects_invalid_dates(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.independent_agreement_by_date("2027-02-30")
+        self.assertEqual(raised.exception.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()
