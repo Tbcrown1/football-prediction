@@ -22,6 +22,8 @@ Create these secret names in project `football-prediction-2026`:
 
 Add secret versions from protected local files and remove those temporary files immediately after upload. Grant the existing Cloud Run service account `football-prediction-api@football-prediction-2026.iam.gserviceaccount.com` the `roles/secretmanager.secretAccessor` role on these two secrets only.
 
+All three jobs require `INDEPENDENT_BOARDS_ENABLED=true`. The default is `false`, so creating a job does not activate collection, publication or settlement. Keep it false until smoke tests and Cloud Armor checks are complete.
+
 The agreement job reads:
 - `API_DADOS_RAPIDAPI_KEY`
 - `BETMINER_RAPIDAPI_KEY`
