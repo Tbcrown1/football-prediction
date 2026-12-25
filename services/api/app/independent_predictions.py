@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from math import isfinite
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Iterable, Mapping
 from zoneinfo import ZoneInfo
 
@@ -149,6 +149,7 @@ HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY = 0.65
 @dataclass(frozen=True)
 class HighConfidencePolicy:
     min_calibration_samples: int = 300
+    min_calibration_dates: int = 30
     min_prediction_probability: float = 0.70
     min_individual_probability: float = HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY
     max_expected_calibration_error: float = 0.05
@@ -228,7 +229,7 @@ def build_high_confidence_calibration(
             continue
         seen_match_ids.add(match_key)
         unique_records.append(record)
-    samples: dict[str, dict[str, list[tuple[float, int]]]] = {
+    samples: dict[str, dict[str, list[tuple[float, int, str]]]] = {
         outcome: {model: [] for model in model_families}
         for outcome in ("home", "draw", "away")
     }
@@ -241,9 +242,12 @@ def build_high_confidence_calibration(
         try:
             home_goals = actual_row["home_goals"]
             away_goals = actual_row["away_goals"]
+            match_date = actual_row["match_date"]
             if type(home_goals) is not int or type(away_goals) is not int or min(home_goals, away_goals) < 0:
                 continue
-        except (KeyError, TypeError):
+            if not isinstance(match_date, str) or date.fromisoformat(match_date).isoformat() != match_date:
+                continue
+        except (KeyError, TypeError, ValueError):
             continue
         actual = "home" if home_goals > away_goals else "draw" if home_goals == away_goals else "away"
         for model_name in model_families:
@@ -255,7 +259,7 @@ def build_high_confidence_calibration(
                 continue
             selected = max(probabilities, key=probabilities.get)
             if probabilities[selected] >= HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY:
-                samples[selected][model_name].append((probabilities[selected], int(selected == actual)))
+                samples[selected][model_name].append((probabilities[selected], int(selected == actual), match_date))
 
     report: dict[str, dict[str, dict[str, float | int]]] = {}
     for outcome, model_samples in samples.items():
@@ -264,15 +268,16 @@ def build_high_confidence_calibration(
             count = len(pairs)
             if not count:
                 continue
-            successes = sum(hit for _, hit in pairs)
+            successes = sum(hit for _, hit, _ in pairs)
             base_rate = successes / count
-            brier = sum((probability - hit) ** 2 for probability, hit in pairs) / count
+            brier = sum((probability - hit) ** 2 for probability, hit, _ in pairs) / count
+            distinct_dates = len({match_date for _, _, match_date in pairs})
             baseline_brier = base_rate * (1.0 - base_rate)
             calibration_error = 0.0
             for bin_index in range(10):
                 lower, upper = bin_index / 10, (bin_index + 1) / 10
                 bucket = [
-                    (probability, hit) for probability, hit in pairs
+                    (probability, hit) for probability, hit, _ in pairs
                     if lower <= probability < upper or (bin_index == 9 and probability == 1.0)
                 ]
                 if bucket:
@@ -281,6 +286,7 @@ def build_high_confidence_calibration(
                     calibration_error += len(bucket) / count * abs(predicted - observed)
             report[outcome][model_name] = {
                 "sample_count": count,
+                "distinct_match_dates": distinct_dates,
                 "expected_calibration_error": calibration_error,
                 "brier_score": brier,
                 "baseline_brier_score": baseline_brier,
@@ -303,6 +309,7 @@ def extract_holdout_high_confidence_calibration(
         holdout_report.get("chronological") is not True
         or holdout_report.get("same_day_results_excluded") is not True
         or int(holdout_report.get("holdout_matches", 0) or 0) < 300
+        or int(holdout_report.get("holdout_unique_dates", 0) or 0) < 30
     ):
         return {}
     models = holdout_report.get("models")
@@ -324,6 +331,7 @@ def extract_holdout_high_confidence_calibration(
             try:
                 normalized = {
                     "sample_count": int(evidence["sample_count"]),
+                    "distinct_match_dates": int(holdout_report["holdout_unique_dates"]),
                     "expected_calibration_error": float(evidence["expected_calibration_error"]),
                     "brier_score": float(evidence["brier_score"]),
                     "baseline_brier_score": float(evidence["baseline_brier_score"]),
@@ -370,6 +378,7 @@ def evaluate_high_confidence_candidate(
         evidence = evidence_by_model.get(model, {}) if isinstance(evidence_by_model, Mapping) else {}
         try:
             sample_count = int(evidence["sample_count"])
+            distinct_dates = int(evidence["distinct_match_dates"])
             ece = float(evidence["expected_calibration_error"])
             brier = float(evidence["brier_score"])
             baseline_brier = float(evidence["baseline_brier_score"])
@@ -381,8 +390,8 @@ def evaluate_high_confidence_candidate(
             reason = f"Calibration evidence for {model} contains a non-finite value."
         elif float(evidence.get("probability_threshold", 0.0)) < policy.min_individual_probability:
             reason = f"{model} calibration evidence does not cover the high-confidence probability range."
-        elif sample_count < policy.min_calibration_samples:
-            reason = f"{model} has insufficient settled calibration samples."
+        elif sample_count < policy.min_calibration_samples or distinct_dates < policy.min_calibration_dates:
+            reason = f"{model} has insufficient settled calibration samples or distinct match dates."
         elif not 0 <= ece <= policy.max_expected_calibration_error:
             reason = f"{model} calibration error exceeds the approved limit."
         elif baseline_brier <= 0 or brier < 0 or brier >= baseline_brier or (baseline_brier - brier) / baseline_brier < policy.min_brier_skill_score:
