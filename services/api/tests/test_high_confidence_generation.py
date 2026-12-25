@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.jobs.generate_high_confidence import generate_candidates
 
@@ -21,7 +21,11 @@ class HighConfidenceGenerationTests(unittest.TestCase):
             match_id = f"calibration-{index}"
             model = {"home_win": confidence, "draw": (1-confidence)/2, "away_win": (1-confidence)/2}
             self.calibration_archive.append({"match_id": match_id, "forecast": {name: model for name in self.models}})
-            self.actual_results[match_id] = {"home_goals": 2, "away_goals": 0} if hit else {"home_goals": 0, "away_goals": 1}
+            match_date = (datetime(2026, 1, 1) + timedelta(days=index % 60)).date().isoformat()
+            self.actual_results[match_id] = (
+                {"match_date": match_date, "home_goals": 2, "away_goals": 0}
+                if hit else {"match_date": match_date, "home_goals": 0, "away_goals": 1}
+            )
         self.fixtures = [{
             "match_id": "upcoming-1", "match_date": "2027-01-10", "competition": "Premier League",
             "home_team": "Arsenal", "away_team": "Chelsea", "kickoff_time": "17:30",
