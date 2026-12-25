@@ -85,7 +85,7 @@ class HighConfidenceTests(unittest.TestCase):
     def setUp(self):
         self.probabilities = {
             "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
-            "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
+            "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
         }
         window = {
             "evaluated_matches": 500,
@@ -115,11 +115,11 @@ class HighConfidenceTests(unittest.TestCase):
         result = self.evaluate()
         self.assertTrue(result["eligible"])
         self.assertEqual(result["selection"], "home_win")
-        self.assertEqual(result["probability"], 0.78)
+        self.assertEqual(result["probability"], 0.76)
 
     def test_model_disagreement_is_rejected(self):
         probabilities = dict(self.probabilities)
-        probabilities["dixon_coles"] = {"home_win": 0.2, "draw": 0.7, "away_win": 0.1}
+        probabilities["elo"] = {"home_win": 0.2, "draw": 0.7, "away_win": 0.1}
         self.assertEqual(self.evaluate(model_probabilities=probabilities)["reason"], "model_selection_disagreement")
 
     def test_one_failed_holdout_blocks_model_support(self):
@@ -127,7 +127,7 @@ class HighConfidenceTests(unittest.TestCase):
             name: {"rolling": dict(value["rolling"]), "holdout": dict(value["holdout"])}
             for name, value in self.evidence.items()
         }
-        evidence["dixon_coles"]["holdout"]["brier_score"] = 0.5
+        evidence["elo"]["holdout"]["brier_score"] = 0.5
         self.assertEqual(self.evaluate(model_evidence=evidence)["reason"], "insufficient_validated_model_evidence")
 
     def test_missing_holdout_is_rejected(self):
@@ -172,7 +172,7 @@ class HighConfidenceTests(unittest.TestCase):
         }
         models = {
             "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
-            "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
+            "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
             "elo": {"home_win": 0.76, "draw": 0.15, "away_win": 0.09},
             "ml_logistic": {"home_win": 0.77, "draw": 0.14, "away_win": 0.09},
         }
