@@ -32,7 +32,7 @@ def _window_passes(evidence: Mapping, rules: Mapping) -> bool:
         return False
     if any(not isfinite(value) or value < 0 for value in metrics):
         return False
-    return brier < baseline_brier and log_loss <= baseline_log_loss
+    return brier <= baseline_brier * 0.99 and log_loss <= baseline_log_loss
 
 
 def evaluate_high_confidence_candidate(
@@ -112,10 +112,12 @@ def evaluate_high_confidence_candidate(
 
     if len(supporting_models) < int(rules["minimum_models"]):
         return {"eligible": False, "reason": "insufficient_validated_model_evidence"}
+    if not any(model in {"elo", "ml_logistic"} for model in supporting_models):
+        return {"eligible": False, "reason": "insufficient_model_family_diversity"}
     supporting_probabilities = [p for model, _, p in selected if model in supporting_models]
     return {
         "eligible": True,
-        "reason": "independent_models_agree_with_rolling_and_holdout_evidence",
+        "reason": "distinct_model_families_agree_with_rolling_and_holdout_evidence",
         "selection": next(iter(selections)),
         "probability": min(supporting_probabilities),
         "supporting_models": sorted(supporting_models),
