@@ -98,6 +98,7 @@ class HighConfidenceTests(unittest.TestCase):
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
 
     def test_disagreement_invalid_probabilities_and_missing_evidence_fail(self):
+        self.models["elo"] = {"home": .1, "draw": .2, "away": .7}
         self.models["ml_logistic"] = {"home": .1, "draw": .2, "away": .7}
         self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
         self.models["ml_logistic"] = {"home": 1.2, "draw": 0, "away": 0}
