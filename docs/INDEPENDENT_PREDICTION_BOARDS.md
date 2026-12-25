@@ -33,9 +33,16 @@ This feature is separate from the existing governed forecast board.
 
 ## Date collection and settlement contract
 
-The agreement collector processes the next seven Africa/Lagos calendar dates each daily run (or one explicitly requested date for diagnostics), bounded by each provider's actual prediction horizon. The API Dados prediction plan documents a seven-day prediction horizon; dates outside any provider's coverage naturally remain empty. The website calendar accepts arbitrary dates, including dates beyond the current provider horizon.
+The agreement collector processes the next seven Africa/Lagos calendar dates twice daily (or one explicitly requested date for diagnostics), bounded by each provider's actual prediction horizon. Twice-daily collection is deliberate: API Dados recalculates hourly, but its ULTRA plan has a 30,000-request monthly quota. The collector should not be placed on the existing three-hour schedule without request-budget monitoring. The API Dados prediction plan documents a seven-day prediction horizon; dates outside any provider's coverage naturally remain empty. The website calendar accepts arbitrary dates, including dates beyond the current provider horizon.
 
 A separate settlement job reads only fresh-source, conflict-filtered completed OpenFootball results. Agreement fixtures are matched using exact team/date identity plus a small reviewed competition-name alias map; internal high-confidence snapshots are matched by the original fixture ID. Ambiguous or unmatched fixtures remain pending. Settlement is stored as a separate append-only event, never by editing the published prediction. Exact-score hits are green and misses red; internal 1X2 selections are green when the selected outcome matches the actual result and red otherwise.
+
+## Subscription and request-budget notes
+
+- API Dados ULTRA: currently US$12.99/month, 30,000 requests/month; exact-score prediction endpoint is included in ULTRA/MEGA and has a seven-day horizon.
+- Betminer Ultra: currently US$88/month, approximately 3.43 million requests/month and a 10-requests/second rate limit; its pricing page identifies this tier for commercial apps/sites.
+- ExactScore AI: free, no API key, 120 requests per minute; a backlink to the provider is required.
+- Estimated fixed paid subscription cost is about US$100.99/month before taxes or overages. Actual API consumption must be measured after a live smoke test; if the selected competition coverage causes the API Dados quota to approach its limit, reduce collection frequency or narrow fixture calls rather than silently exceed the budget.
 
 ## Activation gates
 
