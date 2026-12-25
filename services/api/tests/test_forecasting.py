@@ -198,8 +198,8 @@ class ForecastingTests(unittest.TestCase):
         from unittest.mock import patch
         high_probability = {"home_win": .80, "draw": .12, "away_win": .08}
         model_forecast = {
-            "poisson": high_probability,
-            "dixon_coles": high_probability,
+            "poisson": {**high_probability, "most_likely_score": "1-0"},
+            "dixon_coles": {**high_probability, "most_likely_score": "1-0"},
             "elo": high_probability,
         }
         with patch("app.forecasting.forecast_fixture", return_value=model_forecast), \
