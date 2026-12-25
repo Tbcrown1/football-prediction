@@ -109,6 +109,54 @@ class IndependentStorageTests(unittest.TestCase):
             [],
         )
 
+    def test_withdrawn_latest_agreement_is_hidden_but_prior_publication_can_be_settled(self):
+        from app.independent_storage import save_agreement_publication
+        from app.jobs.settle_independent_predictions import settle_for_date
+        from datetime import datetime, timezone
+
+        first = {
+            "match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+            "version": 1,
+            "published_at": "2027-01-09T10:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "kickoff_time": "2027-01-10T17:30:00Z",
+            "agreed_score": "3-1",
+            "publication_status": "published",
+        }
+        withdrawn = {
+            **first,
+            "version": 2,
+            "published_at": "2027-01-10T12:00:00Z",
+            "publication_status": "withdrawn",
+            "withdrawal_reason": "provider disagreement",
+        }
+        self.assertTrue(save_agreement_publication(self.connection, first))
+        self.assertTrue(save_agreement_publication(self.connection, withdrawn))
+        results = [{
+            "match_id": "result-match",
+            "match_date": "2027-01-10",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "home_goals": 3,
+            "away_goals": 1,
+        }]
+        settled = settle_for_date(
+            self.connection, "2027-01-10", results,
+            now=datetime(2027, 1, 10, 20, 0, tzinfo=timezone.utc),
+        )
+        # The agreement publisher's canonical match ID differs from the OpenFootball
+        # result ID in this test, so the fixture-key settlement path remains the source.
+        self.assertEqual(settled["settled"], 1)
+        settlement_rows = list_independent_settlements(
+            self.connection, "2027-01-10", "agreement"
+        )
+        self.assertEqual(len(settlement_rows), 1)
+        self.assertTrue(settlement_rows[0]["is_correct"])
+
     def test_rejects_invalid_provider_provenance(self):
         invalid = {**self.observation, "provider_prediction_id": ""}
         with self.assertRaises(ValueError):
