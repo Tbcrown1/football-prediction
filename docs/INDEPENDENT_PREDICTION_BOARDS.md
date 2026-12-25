@@ -19,6 +19,7 @@ This feature is separate from the existing governed forecast board.
 - Requires average probability among agreeing models >= 0.70.
 - These are conservative initial policy defaults, not claims that the models currently pass. No candidate is publishable without a real calibration report.
 - The initial selection market is 1X2 only. Exact-score and goal-market high-confidence labels will require their own market-specific calibration and evidence.
+- The internal high-confidence job initially withholds same-day OpenFootball fixtures because their kickoff clock values do not guarantee a timezone. It only publishes future-date fixtures until a timezone-safe kickoff source is available. The three-provider agreement board can handle same-day fixtures because each provider supplies a timezone-aware kickoff timestamp.
 - This layer currently contains pure calibration/decision functions only; the separate scheduled archive reader, snapshot storage, public endpoint and page are not yet connected, so it cannot publish high-confidence predictions yet.
 
 ## Provider verification register
