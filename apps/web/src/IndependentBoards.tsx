@@ -43,7 +43,7 @@ function shiftDate(dateKey: string, days: number) {
 }
 function weekendDates(dateKey: string) {
   const day = new Date(dateKey + "T12:00:00Z").getUTCDay();
-  const untilSaturday = (6 - day + 7) % 7;
+  const untilSaturday = day === 0 ? -1 : (6 - day + 7) % 7;
   const saturday = shiftDate(dateKey, untilSaturday);
   return [saturday, shiftDate(saturday, 1)];
 }
