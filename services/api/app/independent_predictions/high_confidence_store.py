@@ -54,8 +54,14 @@ def _validate_publication(record: Mapping[str, Any]) -> None:
         raise ValueError("A high-confidence publication requires both teams.")
     if not record.get("match_date") or not record.get("forecast_date"):
         raise ValueError("A high-confidence publication requires fixture and forecast dates.")
-    if not record.get("supporting_models"):
-        raise ValueError("A high-confidence publication requires validated supporting models.")
+    if not record.get("evaluation_id") or not record.get("evaluation_at"):
+        raise ValueError("A high-confidence publication requires model-evaluation provenance.")
+    provenance = record.get("source_provenance")
+    if not isinstance(provenance, Mapping) or not provenance.get("source_url") or not provenance.get("source_checksum"):
+        raise ValueError("A high-confidence publication requires verified source provenance.")
+    models = record.get("supporting_models")
+    if not isinstance(models, list) or len(models) < 2 or len(set(models)) != len(models):
+        raise ValueError("A high-confidence publication requires distinct validated supporting models.")
     json.dumps(dict(record), separators=(",", ":"), allow_nan=False)
 
 
