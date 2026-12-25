@@ -209,11 +209,30 @@ def build_high_confidence_calibration(
     model_families = tuple(str(name) for name in model_families)
     if not model_families or len(set(model_families)) != len(model_families):
         raise ValueError("model_families must contain unique model names.")
+    # The archive stores one immutable forecast per fixture, model version and
+    # forecast date. Repeated daily snapshots of the same fixture are not
+    # independent calibration samples: keep only the newest pre-match snapshot.
+    ordered_records = sorted(
+        list(archive_records),
+        key=lambda item: str(item.get("generated_at") or ""),
+        reverse=True,
+    )
+    unique_records = []
+    seen_match_ids: set[str] = set()
+    for record in ordered_records:
+        match_id = record.get("match_id")
+        if not match_id:
+            continue
+        match_key = str(match_id)
+        if match_key in seen_match_ids:
+            continue
+        seen_match_ids.add(match_key)
+        unique_records.append(record)
     samples: dict[str, dict[str, list[tuple[float, int]]]] = {
         outcome: {model: [] for model in model_families}
         for outcome in ("home", "draw", "away")
     }
-    for record in archive_records:
+    for record in unique_records:
         match_id = record.get("match_id")
         actual_row = actual_results.get(str(match_id)) if match_id is not None else None
         forecast = record.get("forecast")
