@@ -208,6 +208,8 @@ class ForecastingTests(unittest.TestCase):
             "walk_forward_chronological_holdout",
         )
         self.assertIn("calibration", report["models"]["poisson"])
+        self.assertIn("top_selection_calibration", report["models"]["poisson"])
+        self.assertGreater(report["models"]["poisson"]["top_selection_calibration"]["home"]["sample_count"], 0)
         self.assertIn("ml_logistic", report["models"])
         self.assertGreater(report["models"]["ml_logistic"]["evaluated_matches"], 0)
         self.assertGreater(report["holdout_unique_dates"], 0)
