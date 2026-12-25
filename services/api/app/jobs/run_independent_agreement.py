@@ -117,8 +117,12 @@ def collect_and_publish(
         providers = [
             {
                 "provider_id": row["provider_id"],
+                "provider_prediction_id": row.get("provider_prediction_id"),
+                "provider_fixture_id": row.get("provider_fixture_id"),
                 "predicted_score": row["predicted_score"],
                 "probability": row.get("predicted_score_probability"),
+                "observed_at": row.get("observed_at"),
+                "provider_updated_at": row.get("provider_updated_at"),
                 "source_url": row.get("source_url"),
                 "attribution_url": row.get("attribution_url"),
             }
