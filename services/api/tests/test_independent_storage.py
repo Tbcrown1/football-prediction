@@ -27,6 +27,7 @@ class IndependentStorageTests(unittest.TestCase):
             "away_team": "Chelsea",
             "predicted_score": "3-1",
             "observed_at": "2026-12-25T09:00:00+00:00",
+            "provider_updated_at": "2026-12-25",
         }
 
     def tearDown(self):
