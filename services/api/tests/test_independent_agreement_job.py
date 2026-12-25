@@ -61,7 +61,7 @@ class IndependentAgreementJobTests(unittest.TestCase):
         self.assertEqual(result["newly_published"], 0)
         self.assertEqual(list_agreement_publications(self.db, "2026-12-26"), [])
 
-    def test_one_provider_disagreement_blocks_publication(self):
+    def test_one_provider_disagreement_blocks_initial_publication(self):
         from unittest.mock import patch
         dissent = {**self.exactscore, "predicted_score": "2-1"}
         with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
@@ -70,6 +70,52 @@ class IndependentAgreementJobTests(unittest.TestCase):
             result = collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
         self.assertEqual(result["newly_published"], 0)
         self.assertTrue(result["withheld_reasons"])
+
+    def test_existing_agreement_is_withdrawn_when_provider_later_disagrees(self):
+        from unittest.mock import patch
+        with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+             patch("app.jobs.run_independent_agreement.fetch_betminer", return_value=[self.betminer]), \
+             patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=[self.exactscore]):
+            first = collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
+        dissent = {**self.exactscore, "predicted_score": "2-1", "provider_prediction_id": "es_2"}
+        with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+             patch("app.jobs.run_independent_agreement.fetch_betminer", return_value=[self.betminer]), \
+             patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=[dissent]):
+            second = collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
+        versions = list_agreement_publications(self.db, "2026-12-26")
+        latest = max(versions, key=lambda item: item["version"])
+        self.assertEqual(first["newly_published"], 1)
+        self.assertEqual(second["newly_withdrawn"], 1)
+        self.assertEqual(latest["publication_status"], "withdrawn")
+        self.assertEqual(latest["withdrawal_reason"], "Exact-score predictions do not unanimously agree.")
+
+    def test_provider_outage_does_not_withdraw_last_verified_agreement(self):
+        from unittest.mock import patch
+        with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+             patch("app.jobs.run_independent_agreement.fetch_betminer", return_value=[self.betminer]), \
+             patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=[self.exactscore]):
+            collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
+        with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+             patch("app.jobs.run_independent_agreement.fetch_betminer", side_effect=RuntimeError("offline")), \
+             patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=[self.exactscore]):
+            result = collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
+        versions = list_agreement_publications(self.db, "2026-12-26")
+        latest = max(versions, key=lambda item: item["version"])
+        self.assertTrue(result["provider_errors"])
+        self.assertEqual(latest["publication_status"], "published")
+
+    def test_unanimity_restores_a_withdrawn_future_agreement_as_new_version(self):
+        from unittest.mock import patch
+        dissent = {**self.exactscore, "predicted_score": "2-1", "provider_prediction_id": "es_2"}
+        for exact_rows in ([self.exactscore], [dissent], [self.exactscore]):
+            with patch("app.jobs.run_independent_agreement.fetch_api_dados", return_value=[self.fixture]), \
+                 patch("app.jobs.run_independent_agreement.fetch_betminer", return_value=[self.betminer]), \
+                 patch("app.jobs.run_independent_agreement.fetch_exactscore_ai", return_value=exact_rows):
+                collect_and_publish(self.db, "2026-12-26", api_dados_key="key", betminer_key="key", now=self.now)
+        versions = list_agreement_publications(self.db, "2026-12-26")
+        latest = max(versions, key=lambda item: item["version"])
+        self.assertEqual(latest["version"], 3)
+        self.assertEqual(latest["publication_status"], "published")
 
 
 if __name__ == "__main__":
