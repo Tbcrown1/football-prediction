@@ -16,6 +16,7 @@ PROVIDER_ID = "api_dados"
 RAPIDAPI_HOST = "futapi.p.rapidapi.com"
 PAGE_SIZE = 100
 MAX_PAGES = 20
+MAX_PREDICTIONS_PER_DATE = 60
 _SCORE_RE = re.compile(r"^(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$")
 
 
@@ -92,6 +93,11 @@ def fetch_predictions_for_date(
         cursor = next_cursor
     else:
         raise ProviderUnavailable("API Dados pagination limit reached before all fixtures were read.")
+
+    if len(matches) > MAX_PREDICTIONS_PER_DATE:
+        raise ProviderUnavailable(
+            f"API Dados returned {len(matches)} scheduled fixtures for {match_date}, exceeding the safe per-date request budget of {MAX_PREDICTIONS_PER_DATE}."
+        )
 
     output: list[dict[str, Any]] = []
     for match in matches:
