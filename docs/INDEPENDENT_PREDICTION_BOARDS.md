@@ -20,6 +20,15 @@ This feature is separate from the existing governed forecast board.
 - These are conservative initial policy defaults, not claims that the models currently pass. No candidate is publishable without a real calibration report.
 - This initial layer contains a pure decision function only; it does not create public predictions or change the existing engine.
 
+## Provider verification register
+
+- Sportmonks: official Football Predictions API documents a Correct Score Probability distribution for predictable fixtures, with API-token authentication and a Football plan plus Predictions add-on.
+- API Dados Futebol: official Soccer Data API documents a pre-match prediction endpoint with a most-likely exact-score list; its prediction endpoints are included in higher subscription tiers and use a RapidAPI key.
+- ExactScore AI: its own OpenAPI 3.1 specification documents a read-only pending/settled prediction API, including exact-score calls, kickoff timestamps and pagination. Its published terms explicitly permit reuse in apps, bots and articles with a backlink. The adapter in this branch reads this official JSON API, filters out BTTS-only calls and retains provider identifiers and attribution.
+- ExactScore AI is a smaller independent project, not evidence of a globally top-ranked prediction website. Its current published competition coverage is narrower than Sportmonks. It is a technically and terms-qualified third API candidate, subject to a live response/coverage smoke test before activation.
+- Forebet: public predictions are viewable, but its current terms prohibit commercial reproduction/exploitation without explicit written permission. It is not approved for automated commercial ingestion unless written permission is obtained.
+- API-Football's documented prediction output does not include exact-score predictions, so it is not a qualifying source for this board.
+
 ## Date collection and settlement contract
 
 The future scheduler will process selected ISO dates (today, tomorrow, weekends and arbitrary future dates), discover factual fixtures from permitted fixture sources, and refresh predictions only within each provider's documented update window and before kickoff. Settlement will use trusted final-score observations, wait for a confirmed full-time result, and mark exact-score hits green and misses red. Postponed, abandoned, conflicting or unverified results remain unsettled.
