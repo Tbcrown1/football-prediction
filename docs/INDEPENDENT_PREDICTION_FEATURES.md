@@ -42,17 +42,29 @@ in source control or frontend bundles.
 
 ## 2. High-confidence internal selections
 
-This is a separate selection layer over internal model outputs. A probability threshold
-alone is insufficient. At minimum, a selection requires fresh fixture data, an upcoming
-kickoff, agreement on the same outcome from at least two independent model families,
-and market-specific chronological evidence from at least 300 settled forecasts across
-at least 30 distinct dates. Each supporting model must beat its matched historical
-baseline on Brier score and not be worse on log loss. Thresholds must be validated per
-market; a model's 1X2 performance cannot authorize an over/under or correct-score claim.
+This is a separate 1X2 selection layer over internal model outputs. The current
+implementation requires fresh fixture provenance, an upcoming fixture, the same top
+1X2 outcome from all available model families, a minimum probability of 75%, and at
+least two supporting model families. Every supporting model must have at least 300
+evaluated matches and 30 distinct dates in BOTH rolling and walk-forward holdout
+windows, with Brier score better than its matched baseline and log loss no worse than
+baseline in each window. The 75% threshold is conservative but remains a provisional
+policy value that must be reviewed against settled live performance before enabling
+public production.
 
-Current exact-score matrices are produced by Poisson and Dixon–Coles. Elo and logistic
-ML are not treated as exact-score models. No correct-score confidence claim may be
-constructed by relabelling a 1X2 probability.
+Only 1X2 selections are published by this first implementation. A model's 1X2
+performance cannot authorize an over/under, BTTS or correct-score confidence claim.
+Current exact-score matrices are produced by Poisson and Dixon–Coles; Elo and logistic
+ML are not treated as exact-score models.
+
+High-confidence publications are stored in separate append-only SQLite/Firestore
+collections and settled in a separate append-only collection using trusted factual
+results. Green means the selected 1X2 outcome matched the final result; red means it
+did not. Unsettled matches remain pending. The daily job integration is controlled by
+HIGH_CONFIDENCE_ENABLED and defaults to false. Its failures are isolated so they do not
+fail or roll back the existing core forecast publication. The read-only endpoint is
+/api/v1/high-confidence/by-date. The website page/calendar is a later UI stage; the
+endpoint and pipeline are not enabled in production yet.
 
 ## 3. Date navigation and settlement
 
@@ -66,9 +78,21 @@ Unsettled matches remain pending. Settlement never edits the original prediction
 
 ## 4. Rollout gates
 
-The current commit adds pure, fail-closed decision functions and unit tests only. It does
-not add provider network calls, new Firestore writes, public API routes, scheduler jobs,
-frontend pages or production deployment. Those layers must be introduced in separate
-reviewable changes after provider verification, data schema review, market-specific
-backtest and Cloud Armor / load-balancer readiness review. Existing production routes,
-models, schedule and published forecasts remain unchanged.
+The current feature branch contains the provider-neutral agreement decision function,
+high-confidence candidate builder, isolated append-only publication and settlement
+storage, a default-off daily-job integration, a read-only date endpoint and focused
+tests. It does not contain provider network adapters, a three-provider collection
+schedule, or new website pages yet. No external provider data is being collected.
+
+Before public activation:
+- Obtain and record written public-display/storage rights for each external provider.
+- Confirm all three provider models and fixture coverage are independent and compatible.
+- Add provider adapters and an auditable date-based collection process.
+- Build the two separate date-calendar pages and verify their browser/API behavior.
+- Validate high-confidence live performance before setting HIGH_CONFIDENCE_ENABLED=true.
+- Complete the existing Cloud Armor/load-balancer readiness work before expanding the
+  public API surface in production.
+
+The feature flag remains false by default. Nothing in this branch has been deployed or
+merged, and existing production routes, models, schedule and published forecasts remain
+unchanged.
