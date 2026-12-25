@@ -22,7 +22,9 @@ Create these secret names in project `football-prediction-2026`:
 
 Add secret versions from protected local files and remove those temporary files immediately after upload. Grant the existing Cloud Run service account `football-prediction-api@football-prediction-2026.iam.gserviceaccount.com` the `roles/secretmanager.secretAccessor` role on these two secrets only.
 
-All three jobs require `INDEPENDENT_BOARDS_ENABLED=true`. The default is `false`, so creating a job does not activate collection, publication or settlement. Keep it false until smoke tests and Cloud Armor checks are complete.
+All three jobs require `INDEPENDENT_BOARDS_ENABLED=true`. The default is `false`, so creating a job does not activate collection, publication or settlement. Keep it false until Cloud Armor checks are complete.
+
+For the first live API smoke test, set `INDEPENDENT_BOARDS_ENABLED=true` and `INDEPENDENT_BOARDS_DRY_RUN=true`. The agreement job may retain provider observations for audit but will not publish; the high-confidence job will not store snapshots; the settlement job will not write settlement events. Review provider counts, errors, fixture identity matches and would-publish/would-settle counts before changing dry-run to false.
 
 The agreement job reads:
 - `API_DADOS_RAPIDAPI_KEY`
