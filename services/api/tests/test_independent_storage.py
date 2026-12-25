@@ -157,6 +157,38 @@ class IndependentStorageTests(unittest.TestCase):
         self.assertEqual(len(settlement_rows), 1)
         self.assertTrue(settlement_rows[0]["is_correct"])
 
+    def test_public_agreement_endpoint_hides_withdrawn_latest_version(self):
+        from unittest.mock import patch
+        import app.main as main
+
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        initialize_independent_storage(connection)
+        base = {
+            "match_date": "2027-01-10",
+            "fixture_key": "premier league|2027-01-10|arsenal|chelsea",
+            "version": 1,
+            "published_at": "2027-01-09T10:00:00Z",
+            "competition": "Premier League",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "kickoff_time": "2027-01-10T17:30:00Z",
+            "agreed_score": "3-1",
+            "publication_status": "published",
+        }
+        save_agreement_publication(connection, base)
+        save_agreement_publication(connection, {
+            **base, "version": 2, "published_at": "2027-01-10T12:00:00Z",
+            "publication_status": "withdrawn",
+        })
+        try:
+            with patch("app.main.connect", return_value=connection):
+                response = main.independent_agreement_by_date("2027-01-10")
+            self.assertEqual(response["items"], [])
+            self.assertFalse(response["published"])
+        finally:
+            connection.close()
+
     def test_rejects_invalid_provider_provenance(self):
         invalid = {**self.observation, "provider_prediction_id": ""}
         with self.assertRaises(ValueError):
