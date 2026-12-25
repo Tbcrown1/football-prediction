@@ -1,0 +1,102 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from app.independent_predictions import (
+    evaluate_high_confidence_candidate,
+    evaluate_three_source_agreement,
+)
+
+
+class ThreeSourceAgreementTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = {"competition": "Premier League", "match_date": "2027-01-10",
+                        "home_team": "Arsenal", "away_team": "Chelsea"}
+        self.now = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
+        self.providers = ("provider-a", "provider-b", "provider-c")
+
+    def observations(self, scores=("3-1", "3-1", "3-1")):
+        return [{**self.fixture, "provider_id": provider, "predicted_score": score,
+                 "observed_at": (self.now - timedelta(minutes=10)).isoformat()}
+                for provider, score in zip(self.providers, scores)]
+
+    def evaluate(self, rows=None, approved=None):
+        return evaluate_three_source_agreement(
+            self.fixture, rows if rows is not None else self.observations(),
+            approved_provider_ids=approved or self.providers, now=self.now)
+
+    def test_unanimous_score_is_eligible(self):
+        result = self.evaluate()
+        self.assertTrue(result.publishable)
+        self.assertEqual(result.agreed_score, "3-1")
+
+    def test_dissenting_score_is_rejected(self):
+        self.assertFalse(self.evaluate(self.observations(("3-1", "3-1", "2-1"))).publishable)
+
+    def test_missing_or_duplicate_provider_is_rejected(self):
+        self.assertFalse(self.evaluate(self.observations()[:2]).publishable)
+        rows = self.observations()
+        rows[2]["provider_id"] = "provider-a"
+        self.assertFalse(self.evaluate(rows).publishable)
+
+    def test_non_three_provider_configuration_is_rejected(self):
+        self.assertFalse(self.evaluate(approved=("provider-a", "provider-b")).publishable)
+
+    def test_fixture_mismatch_and_invalid_score_are_rejected(self):
+        rows = self.observations()
+        rows[1]["away_team"] = "Manchester City"
+        self.assertFalse(self.evaluate(rows).publishable)
+        rows = self.observations()
+        rows[0]["predicted_score"] = "3:1"
+        self.assertFalse(self.evaluate(rows).publishable)
+
+    def test_stale_and_future_observations_are_rejected(self):
+        rows = self.observations()
+        rows[0]["observed_at"] = (self.now - timedelta(hours=25)).isoformat()
+        self.assertFalse(self.evaluate(rows).publishable)
+        rows = self.observations()
+        rows[0]["observed_at"] = (self.now + timedelta(minutes=1)).isoformat()
+        self.assertFalse(self.evaluate(rows).publishable)
+
+    def test_normalizes_case_and_whitespace_only(self):
+        rows = self.observations()
+        rows[0]["competition"] = " premier   league "
+        rows[0]["home_team"] = "ARSENAL"
+        self.assertTrue(self.evaluate(rows).publishable)
+        rows[0]["home_team"] = "Arsenal FC"
+        self.assertFalse(self.evaluate(rows).publishable)
+
+
+class HighConfidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.models = {
+            "poisson": {"home": .78, "draw": .14, "away": .08},
+            "dixon_coles": {"home": .75, "draw": .16, "away": .09},
+            "elo": {"home": .73, "draw": .17, "away": .10},
+            "ml_logistic": {"home": .71, "draw": .18, "away": .11},
+        }
+        self.calibration = {"home": {"sample_count": 500, "expected_calibration_error": .03,
+                                     "brier_score": .16, "accuracy_lower_bound": .68}}
+
+    def test_consensus_with_valid_calibration_passes(self):
+        result = evaluate_high_confidence_candidate(self.models, self.calibration)
+        self.assertTrue(result.publishable)
+        self.assertEqual(result.selection, "home")
+        self.assertEqual(len(result.agreeing_models), 4)
+
+    def test_insufficient_sample_or_poor_calibration_fails(self):
+        self.calibration["home"]["sample_count"] = 299
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+        self.calibration["home"]["sample_count"] = 500
+        self.calibration["home"]["expected_calibration_error"] = .09
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+
+    def test_model_disagreement_invalid_probabilities_and_missing_evidence_fail(self):
+        self.models["ml_logistic"] = {"home": .1, "draw": .2, "away": .7}
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+        self.models["ml_logistic"] = {"home": 1.2, "draw": 0, "away": 0}
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, self.calibration).publishable)
+        self.assertFalse(evaluate_high_confidence_candidate(self.models, {}).publishable)
+
+
+if __name__ == "__main__":
+    unittest.main()
