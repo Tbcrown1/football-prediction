@@ -64,15 +64,16 @@ class HighConfidenceTests(unittest.TestCase):
             "poisson": {"home_win": 0.80, "draw": 0.12, "away_win": 0.08},
             "dixon_coles": {"home_win": 0.78, "draw": 0.14, "away_win": 0.08},
         }
+        window = {
+            "evaluated_matches": 500,
+            "evaluated_unique_dates": 60,
+            "brier_score": 0.40,
+            "baseline_brier_score": 0.43,
+            "log_loss": 0.90,
+            "baseline_log_loss": 0.95,
+        }
         self.evidence = {
-            name: {
-                "evaluated_matches": 500,
-                "distinct_match_dates": 60,
-                "brier_score": 0.40,
-                "baseline_brier_score": 0.43,
-                "log_loss": 0.90,
-                "baseline_log_loss": 0.95,
-            }
+            name: {"rolling": dict(window), "holdout": dict(window)}
             for name in self.probabilities
         }
 
@@ -87,7 +88,7 @@ class HighConfidenceTests(unittest.TestCase):
         args.update(changes)
         return evaluate_high_confidence_candidate(**args)
 
-    def test_requires_agreement_and_validated_market_evidence(self):
+    def test_requires_agreement_and_both_chronological_windows(self):
         result = self.evaluate()
         self.assertTrue(result["eligible"])
         self.assertEqual(result["selection"], "home_win")
@@ -98,8 +99,19 @@ class HighConfidenceTests(unittest.TestCase):
         probabilities["dixon_coles"] = {"home_win": 0.2, "draw": 0.7, "away_win": 0.1}
         self.assertEqual(self.evaluate(model_probabilities=probabilities)["reason"], "model_selection_disagreement")
 
-    def test_probability_alone_does_not_qualify(self):
-        evidence = {"poisson": self.evidence["poisson"], "dixon_coles": {**self.evidence["dixon_coles"], "brier_score": 0.5}}
+    def test_one_failed_holdout_blocks_model_support(self):
+        evidence = {
+            name: {"rolling": dict(value["rolling"]), "holdout": dict(value["holdout"])}
+            for name, value in self.evidence.items()
+        }
+        evidence["dixon_coles"]["holdout"]["brier_score"] = 0.5
+        self.assertEqual(self.evaluate(model_evidence=evidence)["reason"], "insufficient_validated_model_evidence")
+
+    def test_missing_holdout_is_rejected(self):
+        evidence = {
+            name: {"rolling": value["rolling"]}
+            for name, value in self.evidence.items()
+        }
         self.assertEqual(self.evaluate(model_evidence=evidence)["reason"], "insufficient_validated_model_evidence")
 
     def test_stale_data_is_rejected(self):
