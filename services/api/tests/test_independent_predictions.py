@@ -95,7 +95,7 @@ class HighConfidenceTests(unittest.TestCase):
         self.calibration = {"home": {
             model: {"sample_count": 500, "expected_calibration_error": .03,
                     "brier_score": .56, "baseline_brier_score": .60,
-                    "accuracy_lower_bound": .68}
+                    "accuracy_lower_bound": .68, "probability_threshold": .65}
             for model in self.models
         }}
 
