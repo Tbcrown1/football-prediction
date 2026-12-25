@@ -13,6 +13,7 @@ from app.models.poisson import (
 )
 from app.models.dixon_coles import apply_correction
 from app.models.elo import outcome_probabilities as elo_outcome_probabilities
+from app.independent_predictions import HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY
 from app.models.ml_outcome import fit_model as fit_ml_model, predict_probabilities as ml_probabilities
 
 
@@ -473,9 +474,10 @@ def chronological_holdout_backtest(
                 metrics["calibration"][key].append((probs[index], 1.0 if index == actual_idx else 0.0))
             selected_index = max(range(3), key=lambda index: probs[index])
             selected_outcome = outcomes[selected_index]
-            metrics["top_selection"][selected_outcome].append(
-                (probs[selected_index], 1.0 if selected_index == actual_idx else 0.0)
-            )
+            if probs[selected_index] >= HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY:
+                metrics["top_selection"][selected_outcome].append(
+                    (probs[selected_index], 1.0 if selected_index == actual_idx else 0.0)
+                )
 
     report_models = {}
     for name, metrics in scored.items():
@@ -532,6 +534,7 @@ def chronological_holdout_backtest(
                 "brier_score": brier,
                 "baseline_brier_score": baseline_brier,
                 "accuracy_lower_bound": max(0.0, (centre - margin) / denominator),
+                "probability_threshold": HIGH_CONFIDENCE_MIN_INDIVIDUAL_PROBABILITY,
             }
         report_models[name] = {
             "evaluated_matches": count,
