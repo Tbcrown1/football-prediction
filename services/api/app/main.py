@@ -18,6 +18,7 @@ from app.independent_storage import (
     initialize_independent_storage,
     list_agreement_publications,
     list_high_confidence_snapshots,
+    list_independent_settlements,
 )
 
 
@@ -218,7 +219,17 @@ def independent_agreement_by_date(match_date: str):
             key = str(item.get("fixture_key") or "")
             if key and (key not in latest_by_fixture or int(item.get("version", 0)) > int(latest_by_fixture[key].get("version", 0))):
                 latest_by_fixture[key] = item
+        settlements = list_independent_settlements(connection, target_date, "agreement")
+        latest_settlement = {}
+        for settlement in settlements:
+            key = settlement.get("snapshot_id")
+            if key and (key not in latest_settlement or int(settlement.get("version", 0)) > int(latest_settlement[key].get("version", 0))):
+                latest_settlement[key] = settlement
         items = list(latest_by_fixture.values())
+        for item in items:
+            result = latest_settlement.get(item.get("publication_id"))
+            item["settlement_status"] = ("correct" if result.get("is_correct") else "incorrect") if result else "pending"
+            item["actual_score"] = result.get("actual_score") if result else None
         items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
         return {
             "date": target_date,
@@ -239,7 +250,17 @@ def independent_high_confidence_by_date(match_date: str):
         initialize(connection)
         initialize_independent_storage(connection)
         items = list_high_confidence_snapshots(connection, target_date)
-        items.sort(key=lambda item: (item.get("created_at", ""), item.get("competition", ""), item.get("home_team", "")))
+        settlements = list_independent_settlements(connection, target_date, "high_confidence")
+        latest_settlement = {}
+        for settlement in settlements:
+            key = settlement.get("snapshot_id")
+            if key and (key not in latest_settlement or int(settlement.get("version", 0)) > int(latest_settlement[key].get("version", 0))):
+                latest_settlement[key] = settlement
+        for item in items:
+            result = latest_settlement.get(item.get("snapshot_id"))
+            item["settlement_status"] = ("correct" if result.get("is_correct") else "incorrect") if result else "pending"
+            item["actual_score"] = result.get("actual_score") if result else None
+        items.sort(key=lambda item: (item.get("kickoff_time", ""), item.get("competition", ""), item.get("home_team", "")))
         return {
             "date": target_date,
             "items": items,
