@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from hashlib import sha256
+import re
 import json
 import sqlite3
 from typing import Any, Iterable, Mapping
@@ -20,7 +21,7 @@ def _date_key(value: Any) -> str:
 
 
 def _fixture_key(value: Mapping[str, Any]) -> str:
-    identity = FixtureIdentity.from_mapping(value)
+    identity = FixtureIdentity.from_mapping(value, require_kickoff=True)
     return "|".join((identity.competition, identity.match_date, identity.home_team, identity.away_team))
 
 
@@ -108,6 +109,14 @@ def save_agreement_observations(connection, observations: Iterable[Mapping[str, 
         score = observation.get("predicted_score")
         if not all(isinstance(item, str) and item.strip() for item in (provider, prediction_id, observed_at, score)):
             raise ValueError("Provider observation is missing required provenance fields.")
+        try:
+            observed_timestamp = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("observed_at must be an ISO timestamp.") from exc
+        if observed_timestamp.tzinfo is None:
+            raise ValueError("observed_at must include a timezone.")
+        if not re.fullmatch(r"(0|[1-9][0-9]*)-(0|[1-9][0-9]*)", score):
+            raise ValueError("predicted_score must be a valid exact scoreline.")
         digest = sha256(f"{provider}|{prediction_id}|{observed_at}|{score}".encode()).hexdigest()
         payload = {**dict(observation), "fixture_key": fixture_key, "record_id": digest}
         inserted += int(_append(
