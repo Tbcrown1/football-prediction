@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 BASE_URL = "https://exactscoreai.com"
 PROVIDER_ID = "exactscore_ai"
@@ -55,6 +56,7 @@ def fetch_predictions_for_date(
     now: datetime | None = None,
     timeout: int = 15,
     opener: Callable[..., Any] = urlopen,
+    timezone_name: str = "Africa/Lagos",
 ) -> list[dict[str, Any]]:
     """Fetch every pending exact-score call for one date, with bounded pagination.
 
@@ -62,6 +64,7 @@ def fetch_predictions_for_date(
     BTTS-only calls are deliberately excluded because they are not exact scores.
     """
     target_date = date.fromisoformat(match_date)
+    local_zone = ZoneInfo(timezone_name)
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         raise ValueError("now must be timezone-aware.")
@@ -100,7 +103,7 @@ def fetch_predictions_for_date(
                 kickoff = _parse_kickoff(item.get("kickoff"))
             except ValueError:
                 continue
-            if kickoff.date() != target_date or kickoff <= current:
+            if kickoff.astimezone(local_zone).date() != target_date or kickoff <= current:
                 continue
             competition = item.get("competition")
             home = item.get("home")
