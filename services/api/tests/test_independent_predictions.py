@@ -201,6 +201,7 @@ class HighConfidenceTests(unittest.TestCase):
             for name in models
         }
         evaluation = {
+            "evaluation_id": "evaluation-builder-test",
             "evaluated_at": "2026-12-24T10:00:00+00:00",
             "report": {
                 "models": {name: dict(window) for name in models},
