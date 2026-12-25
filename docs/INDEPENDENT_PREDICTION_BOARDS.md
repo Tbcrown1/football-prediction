@@ -15,7 +15,7 @@ This feature is separate from the existing governed forecast board.
 
 - Uses internal model probabilities only; it never reads external prediction tips.
 - Requires at least three model families to agree on the same 1X2 outcome.
-- Requires settled out-of-sample calibration evidence: at least 300 observations, expected calibration error <= 0.05, Brier score <= 0.20, and accuracy lower confidence bound >= 0.65.
+- Requires settled out-of-sample calibration evidence: at least 300 observations, expected calibration error <= 0.05, Brier skill at least 1% better than the matched baseline, and accuracy lower confidence bound >= 0.65.
 - Requires average probability among agreeing models >= 0.70.
 - These are conservative initial policy defaults, not claims that the models currently pass. No candidate is publishable without a real calibration report.
 - This initial layer contains a pure decision function only; it does not create public predictions or change the existing engine.
