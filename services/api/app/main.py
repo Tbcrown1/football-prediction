@@ -294,6 +294,7 @@ def independent_high_confidence_by_date(match_date: str):
             result = latest_settlement.get(item.get("snapshot_id"))
             public_items.append({
                 "snapshot_id": item.get("snapshot_id"),
+                "model_version": item.get("model_version"),
                 "match_date": item.get("match_date"),
                 "competition": item.get("competition"),
                 "home_team": item.get("home_team"),
