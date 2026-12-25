@@ -123,6 +123,9 @@ def settle_for_date(
     for snapshot in high_confidence:
         snapshot_id = str(snapshot.get("snapshot_id") or "")
         result = by_match_id.get(str(snapshot.get("match_id") or ""))
+        if result is not None and _result_fixture_key(result) != _result_fixture_key(snapshot):
+            # A reused/corrupt match ID must never settle a different fixture.
+            result = None
         if result is None:
             pending += 1
             continue
