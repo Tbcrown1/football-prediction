@@ -6,12 +6,12 @@ from app.independent_predictions import evaluate_high_confidence_candidate, eval
 
 class ThreeSourceAgreementTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = {"competition": "Premier League", "match_date": "2027-01-10", "kickoff_time": "2027-01-10T17:30:00Z", "home_team": "Arsenal", "away_team": "Chelsea"}
+        self.fixture = {"competition": "Premier League", "match_date": "2027-01-10", "kickoff_time": "17:30", "home_team": "Arsenal", "away_team": "Chelsea"}
         self.now = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
         self.providers = ("provider-a", "provider-b", "provider-c")
 
     def observations(self, scores=("3-1", "3-1", "3-1")):
-        return [{**self.fixture, "provider_id": p, "predicted_score": s,
+        return [{**self.fixture, "kickoff_time": "2027-01-10T17:30:00Z", "provider_id": p, "predicted_score": s,
                  "observed_at": (self.now - timedelta(minutes=10)).isoformat()} for p, s in zip(self.providers, scores)]
 
     def evaluate(self, rows=None, approved=None):
@@ -51,11 +51,12 @@ class ThreeSourceAgreementTests(unittest.TestCase):
         rows[0]["observed_at"] = (self.now + timedelta(minutes=1)).isoformat()
         self.assertFalse(self.evaluate(rows).publishable)
 
-    def test_rejects_missing_kickoff_and_after_kickoff_publication(self):
-        fixture = dict(self.fixture)
-        fixture.pop("kickoff_time")
-        with self.assertRaises(ValueError):
-            evaluate_three_source_agreement(fixture, self.observations(), approved_provider_ids=self.providers, now=self.now)
+    def test_local_fixture_clock_uses_provider_utc_kickoff_and_blocks_after_kickoff(self):
+        result = self.evaluate()
+        self.assertTrue(result.publishable)
+        rows = self.observations()
+        rows[0].pop("kickoff_time")
+        self.assertFalse(self.evaluate(rows).publishable)
         after_kickoff = datetime(2027, 1, 10, 18, 0, tzinfo=timezone.utc)
         result = evaluate_three_source_agreement(self.fixture, self.observations(), approved_provider_ids=self.providers, now=after_kickoff)
         self.assertFalse(result.publishable)
