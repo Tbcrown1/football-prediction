@@ -42,6 +42,53 @@ class FirestoreEmulatorIntegrationTests(unittest.TestCase):
 
         cls.db = connect()
 
+    def test_independent_prediction_storage_isolated_and_append_only(self):
+        from app.independent_storage import (
+            initialize_independent_storage, list_agreement_observations,
+            list_agreement_publications, list_high_confidence_snapshots,
+            save_agreement_observations, save_agreement_publication,
+            save_high_confidence_snapshot,
+        )
+        initialize_independent_storage(self.db)
+        unique = uuid4().hex
+        observation = {
+            "provider_id": "emulator-provider",
+            "provider_prediction_id": f"prediction-{unique}",
+            "competition": "Emulator Test League",
+            "match_date": "2027-01-10",
+            "kickoff_time": "2027-01-10T17:30:00+00:00",
+            "home_team": "Emulator Alpha",
+            "away_team": "Emulator Beta",
+            "predicted_score": "3-1",
+            "observed_at": "2026-12-25T09:00:00+00:00",
+        }
+        self.assertEqual(save_agreement_observations(self.db, [observation]), 1)
+        self.assertEqual(save_agreement_observations(self.db, [observation]), 0)
+        self.assertEqual(len(list_agreement_observations(self.db, "2027-01-10")), 1)
+
+        publication = {
+            "match_date": "2027-01-10",
+            "fixture_key": f"emulator test league|2027-01-10|emulator alpha|emulator beta|{unique}",
+            "version": 1,
+            "published_at": "2026-12-25T09:00:00+00:00",
+            "agreed_score": "3-1",
+        }
+        self.assertTrue(save_agreement_publication(self.db, publication))
+        self.assertFalse(save_agreement_publication(self.db, publication))
+        self.assertEqual(len(list_agreement_publications(self.db, "2027-01-10")), 1)
+
+        snapshot = {
+            "match_id": f"match-{unique}",
+            "model_version": "high-confidence-emulator-v1",
+            "match_date": "2027-01-10",
+            "created_at": "2026-12-25T09:00:00+00:00",
+            "selection": "home",
+            "probability": 0.76,
+        }
+        self.assertTrue(save_high_confidence_snapshot(self.db, snapshot))
+        self.assertFalse(save_high_confidence_snapshot(self.db, snapshot))
+        self.assertEqual(len(list_high_confidence_snapshots(self.db, "2027-01-10")), 1)
+
     def test_firestore_storage_operations(self):
         unique = uuid4().hex
         source_url = f"https://emulator.test/{unique}/matches.json"
