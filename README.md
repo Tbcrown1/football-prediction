@@ -18,6 +18,7 @@ An autonomous football forecasting platform. It collects permitted public footba
 - `services/api`: Python + FastAPI, ingestion, storage and forecasting services.
 - `services/api/app/ingestion`: adapters for permitted public factual football datasets.
 - `services/api/app/models`: independent statistical model primitives.
+- `services/api/app/models/advanced.py`: time-decay Dixon–Coles and goal-margin Elo.
 - Development persistence: SQLite with source provenance and checksums.
 - Production runtime: Cloud Run API and daily job, Cloud Scheduler, and the configured hosted database.
 
@@ -31,7 +32,7 @@ The source repositories are community-maintained, not guaranteed live-score serv
 
 ## Repository status
 
-The `main` branch contains ingestion, SQLite/Firestore storage adapters, four candidate model families, chronological rolling and holdout evaluation, immutable forecast archiving, trusted result reconciliation, governed append-only publication, API security controls and CI/emulator tests. The API is deployed on Cloud Run in `africa-south1`, the daily pipeline runs as a Cloud Run Job, and the public website is hosted on Firebase Hosting. Production publication is limited to forecasts that pass model, freshness, fixture-date, probability and team-conflict gates. The daily publisher targets up to 10 fixtures; it cannot guarantee 10 when the factual source data does not contain at least 10 eligible matches.
+The `main` branch contains ingestion, SQLite/Firestore storage, seven candidate methods (Poisson, Dixon–Coles, time-decay Dixon–Coles, Elo, goal-margin Elo, logistic ML, ensemble), chronological evaluation, an immutable forecast archive and governed publication. Deployment: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 Never present demo forecasts as proven performance or guaranteed outcomes.
 
@@ -67,15 +68,11 @@ cd services/api
 PYTHONPATH=. python -m unittest discover -s tests -v
 ```
 
-## Production prerequisites
+## Model governance
 
-Production services are deployed, but deployment does not prove operational completeness. Continue validating persistent storage, IAM, monitoring, backups and restore, source freshness and rollback. Public community datasets do not guarantee complete current fixtures, live scores, injuries, lineups or player availability. Where verified facts are unavailable, the platform must state the limitation and withhold a forecast rather than invent data.
+Every method is tested on the same matches in date order, using only results from before each match. It needs at least 300 matches over 30 dates in both a rolling window and a later holdout window, a Brier score at least 1% better than the historical-frequency baseline, and no worse log loss. The eligible method with the lowest holdout Brier score publishes.
 
-## Model comparison and governance
-
-The forecasting engine now evaluates separate Poisson, Dixon–Coles and Elo candidates. Rolling-origin evaluation excludes all same-day and future results for each target date and reports Brier score and log loss against a historical-frequency baseline.
-
-Candidate promotion is deliberately conservative: separate chronological rolling and walk-forward holdout windows must each contain at least 300 evaluated matches and 30 distinct dates, improve Brier score over the matched baseline by at least 1%, and avoid worse log loss. Publication separately checks evaluation recency, source freshness, future fixture dates, valid promoted-model probabilities and fixture identity. The current Dixon–Coles correction parameter is provisional and has not been fitted per league.
+Publication also requires fresh sources, complete recent results, a future kickoff within two days, and a top probability of at least 50%. At most ten forecasts are published per match date.
 
 ## Running an evaluation from the locally collected database
 
@@ -89,15 +86,9 @@ This performs chronological rolling and walk-forward holdout evaluation, applies
 
 The candidate set also includes a dependency-free multinomial logistic-regression model trained on historical team form, goals-for/against, league scoring averages and Elo difference. Every training example is built from matches dated strictly before that example. The model requires a minimum training sample and all three outcome classes; otherwise it returns no forecast. It is evaluated separately and is not automatically blended with the scoreline models.
 
-## Persistent production storage
+## Storage and schedule
 
-SQLite remains the default for local development. The API and ingestion/evaluation jobs now also support Google Cloud Firestore when `FOOTBALL_STORAGE_BACKEND=firestore` is set. Firestore uses Application Default Credentials; do not place service-account keys in source control. See [Cloud Run deployment](docs/CLOUD_RUN_DEPLOYMENT.md) for the intended scheduled-job architecture. Cloud Run, Cloud Scheduler and Firebase Hosting are deployed for the current production environment; verify live configuration before changing infrastructure.
-
-## Scheduled operation
-
-The API Docker image supports a persistent Firestore backend for Cloud Run. The daily Cloud Run Job entry point `python -m app.jobs.run_daily` runs ingestion, model evaluation, candidate generation, governed publication and performance materialization. Cloud Scheduler triggers the daily job at midnight Africa/Lagos time; forecast dates and the public board use Nigeria local calendar dates (WAT, UTC+1). See [the deployment guide](docs/CLOUD_RUN_DEPLOYMENT.md).
-
-The public dashboard displays data-source freshness, model-evaluation status, today's published forecast count and settled performance. It does not expose administrative controls or manual prediction editing.
+SQLite is the local default. Production uses Firestore (`FOOTBALL_STORAGE_BACKEND=firestore`) with Application Default Credentials. The daily job ingests, evaluates (reusing an evaluation less than 20 hours old), generates candidates, publishes and measures settled forecasts.
 
 ## Independent holdout validation and calibration
 
@@ -112,10 +103,6 @@ Promotion requires explicitly separate rolling and holdout date windows, at leas
 The read-only API endpoint `/api/v1/system/data-quality` reports stored fixture counts, usable unique completed matches, duplicate fixture groups, conflicting results, invalid identities/scores and team coverage by competition. Exact duplicate completed records are collapsed for model history; ambiguous or conflicting groups are excluded. This report is a coverage diagnostic, not proof that a league's source data is complete. The existing `/api/v1/system/data-health` endpoint separately reports source freshness. Publication remains conditional on the separate governance and fixture checks.
 
 
-## Daily fixture freshness and ranking safeguards
-
-Candidate generation now checks the provenance URL of every upcoming fixture against its source snapshot. Only fixtures from sources that refreshed successfully within the 72-hour freshness window are considered; stale or unknown-source fixtures are withheld, and no fresh source means no candidate forecasts. Eligible fixtures are prioritised by pre-match home/away team sample depth and competition history. The selector generates a bounded reserve pool (50 by default, hard-capped at 100) and skips fixtures that do not meet the model's historical sample requirements. The publication stage selects at most ten safe fixtures from that pool. This ranking measures available data depth, not predicted certainty or proven accuracy.
-
 ## Archived forecast scoring
 
 When archived candidate fixtures receive factual final scores, the performance evaluator reports per-family 1X2 Brier score, log loss, outcome accuracy and reliability bins for Poisson, Dixon–Coles, Elo and logistic ML where valid probabilities exist. It also reports exact-score hit rate and actual-score probability for score-matrix models. Settlement uses only unique trusted results from source observations; conflicting and possible rescheduled results are excluded. SQLite and Firestore use the same evaluator, and the daily job stores a materialized performance snapshot for the public read-only endpoint. These metrics are descriptive only: small samples do not establish superiority, and the evaluator never enables publishing. Firestore storage integration and browser Security Rules have been tested against the local Firestore Emulator and in CI. This is not a substitute for a separately provisioned staging Firestore project, production IAM verification or cloud deployment.
@@ -124,19 +111,4 @@ When archived candidate fixtures receive factual final scores, the performance e
 
 A manually triggered GitHub Actions workflow, **Historical Model Audit**, downloads the configured public OpenFootball datasets, runs ingestion, model evaluation and unpublished candidate generation against an ephemeral SQLite database, and uploads a JSON report artifact. It does not enable publishing or deploy anything.
 
-To run it, open **Actions → Historical Model Audit → Run workflow**, select `autonomous-ai-pipeline`, and start the run. When it finishes, download the `historical-model-audit` artifact and inspect source coverage, rolling/holdout windows, model metrics and promotion eligibility. The report artifact is retained for 14 days; no local database is committed.
-
-## Archived forecast evaluation and release readiness
-
-Settled candidate snapshots are evaluated with per-family 1X2 Brier score, log loss,
-outcome accuracy and calibration bins. Poisson and Dixon–Coles additionally receive
-exact-score and actual-score probability metrics. Logistic ML is archived when it has
-enough training history. Direct family comparisons use only snapshots containing
-valid probabilities for every candidate family. Competition-level comparisons are
-withheld until at least 30 matched snapshots exist. These descriptive reports never
-promote a model or enable publication.
-
-See [the engineering readiness audit](docs/READINESS_AUDIT.md) for known limitations,
-release gates and the deployment path. The project remains pre-production: live
-Firestore integration, cloud infrastructure, a completed restore drill and
-real-world predictive accuracy have not yet been validated.
+To run it, open **Actions → Historical Model Audit → Run workflow**, select `main`, and start the run. When it finishes, download the `historical-model-audit` artifact and inspect source coverage, rolling/holdout windows, model metrics and promotion eligibility. The report artifact is retained for 14 days; no local database is committed.

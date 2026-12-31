@@ -3,7 +3,7 @@ name: Project checks
 
 on:
   push:
-    branches: [main, autonomous-ai-pipeline]
+    branches: [main]
   pull_request:
     branches: [main]
 

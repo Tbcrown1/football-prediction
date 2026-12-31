@@ -13,7 +13,14 @@ export type Forecast = {
   expectedAwayGoals: number | null;
   mostLikelyScore: string;
   scoreProbability: number | null;
-  confidence: "low" | "medium" | "high";
+  bttsYes: number | null;
+  over25: number | null;
+  pick: "home" | "draw" | "away" | null;
+  confidence: number | null;
+  confidenceLabel: "low" | "medium" | "high" | null;
+  modelsAgreeing: number | null;
+  modelsCompared: number | null;
+  dataSource: string | null;
   status: "scheduled" | "published" | "settled";
 };
 

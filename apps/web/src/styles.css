@@ -25,3 +25,9 @@
 .weekday.active span,.weekday.active strong,.weekday.active small{color:#c8f58a}
 .refresh-note{margin:-12px 0 20px;color:#71869b;font-size:10px;text-align:right}
 @media(max-width:560px){.day-picker{padding:12px 8px}.weekday-list{gap:4px}.weekday{padding:10px 2px}.weekday span,.weekday small{font-size:9px}.weekday strong{font-size:17px}.refresh-note{text-align:left}}
+
+.match-extra{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:10px;color:#8498ad}
+.confidence b{display:block;margin-bottom:4px;font-size:11px;text-transform:none;letter-spacing:0;color:#e9f0f8}
+.confidence{border-radius:10px}
+.confidence.medium{color:#dbe98a;background:#27301f}
+footer{flex-wrap:wrap;gap:10px 24px;line-height:1.7}

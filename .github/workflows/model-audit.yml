@@ -2,11 +2,6 @@ name: Historical Model Audit
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - autonomous-ai-pipeline
-    paths:
-      - ".github/workflows/model-audit.yml"
 
 permissions:
   contents: read

@@ -7,7 +7,7 @@ conflicting final scores are excluded from forecast generation, never guessed.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta
 import re
 from typing import Any, Iterable
 
@@ -173,8 +173,51 @@ def audit_match_data(matches: Iterable[Any], *, forecast_date: str) -> dict[str,
     }
 
 
+def kickoff_is_after(value: Any, now: datetime) -> bool:
+    """True only for a timezone-aware kickoff that is still ahead."""
+    try:
+        kickoff = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return kickoff.tzinfo is not None and kickoff > now
+
+
+def stale_competitions(
+    matches: Iterable[Any], *, forecast_date: str, max_lag_days: int = 10,
+    sample: int = 20,
+) -> set[str]:
+    """Competitions whose recent played fixtures mostly have no result.
+
+    Fetch time says nothing about whether the upstream file is maintained. A
+    few postponed matches are tolerated; a missing block of results is not.
+    """
+    cutoff = (date.fromisoformat(forecast_date) - timedelta(days=max_lag_days)).isoformat()
+    seasons: dict[str, str] = {}
+    rows = list(matches)
+    for row in rows:
+        competition, season = _get(row, "competition"), str(_get(row, "season") or "")
+        if competition and season > seasons.get(competition, ""):
+            seasons[competition] = season
+
+    stale = set()
+    for competition, season in seasons.items():
+        due = sorted(
+            (
+                (str(_get(row, "match_date")), _get(row, "home_goals") is not None)
+                for row in rows
+                if _get(row, "competition") == competition
+                and str(_get(row, "season") or "") == season
+                and str(_get(row, "match_date")) <= cutoff
+            ),
+            reverse=True,
+        )[:sample]
+        if due and sum(has_result for _, has_result in due) * 2 < len(due):
+            stale.add(competition)
+    return stale
+
+
 def select_unique_upcoming(
-    matches: Iterable[Any], *, forecast_date: str
+    matches: Iterable[Any], *, forecast_date: str, now: datetime | None = None
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Deduplicate exact repeats and exclude conflicts/malformed/past fixtures.
 
@@ -226,7 +269,10 @@ def select_unique_upcoming(
             excluded_duplicates += 1
             continue
 
-        if key[1] <= forecast_date:
+        if key[1] < forecast_date or (
+            key[1] == forecast_date
+            and not (now and kickoff_is_after(_get(row, "kickoff_time"), now))
+        ):
             continue
 
         if (

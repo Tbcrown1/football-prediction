@@ -5,8 +5,11 @@ import hashlib
 import json
 import sqlite3
 from math import isfinite, log
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+
+from app.forecasting import MODEL_FAMILIES, SCORE_FAMILIES
+from app.time_utils import forecast_calendar_date
 
 
 def forecast_id(match_id: str, model_version: str, forecast_date: str) -> str:
@@ -136,6 +139,38 @@ def list_forecast_snapshots(connection, *, limit: int = 100) -> list[dict[str, A
     return result
 
 
+def list_forecast_snapshots_for_date(connection, forecast_date: str) -> list[dict[str, Any]]:
+    """All candidates for one forecast date, newest first; bounded reads."""
+    if not isinstance(connection, sqlite3.Connection):
+        rows = []
+        for document in connection.collection("forecast_archive").where(
+            "forecast_date", "==", forecast_date
+        ).stream():
+            row = document.to_dict()
+            row["forecast_id"] = document.id
+            rows.append(row)
+        return sorted(rows, key=lambda r: str(r.get("generated_at")), reverse=True)
+
+    result = []
+    for row in connection.execute(
+        """
+        SELECT forecast_id, match_id, model_version, forecast_date, kickoff_time,
+               competition, home_team, away_team, generated_at,
+               publication_status, forecast_json
+        FROM forecast_archive WHERE forecast_date = ?
+        ORDER BY generated_at DESC, competition, home_team
+        """,
+        (forecast_date,),
+    ).fetchall():
+        item = dict(row)
+        item["forecast"] = json.loads(item.pop("forecast_json"))
+        result.append(item)
+    return result
+
+
+PERFORMANCE_WINDOW_DAYS = 90
+
+
 def settled_forecast_performance(
     connection, *, minimum_competition_sample: int = 30
 ) -> dict[str, Any]:
@@ -179,7 +214,14 @@ def settled_forecast_performance(
             forecast_records.append(row)
     else:
         forecast_records = []
-        for document in connection.collection("forecast_archive").stream():
+        # A rolling window keeps daily reads flat as the archive grows.
+        since = (
+            date.fromisoformat(forecast_calendar_date())
+            - timedelta(days=PERFORMANCE_WINDOW_DAYS)
+        ).isoformat()
+        for document in connection.collection("forecast_archive").where(
+            "forecast_date", ">=", since
+        ).stream():
             record = document.to_dict() or {}
             record["forecast_id"] = document.id
             forecast_records.append(record)
@@ -202,7 +244,8 @@ def settled_forecast_performance(
 
     rows.sort(key=lambda row: (str(row["generated_at"]), str(row["forecast_id"])))
 
-    families = ("poisson", "dixon_coles", "elo", "ml_logistic")
+    core = ("poisson", "dixon_coles", "elo", "ml_logistic")
+    families = MODEL_FAMILIES
 
     def new_metrics():
         return {
@@ -223,7 +266,7 @@ def settled_forecast_performance(
             metrics["calibration"][index].append(
                 (probability, 1.0 if index == actual else 0.0)
             )
-        if family in ("poisson", "dixon_coles"):
+        if family in SCORE_FAMILIES:
             metrics["exact_hits"] += int(model.get("most_likely_score") == actual_score)
             score_rows = model.get("score_probabilities")
             if isinstance(score_rows, list):
@@ -263,8 +306,8 @@ def settled_forecast_performance(
             "brier_score": sum(metrics["brier"]) / count if count else None,
             "log_loss": sum(metrics["log_loss"]) / count if count else None,
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
-            "exact_score_hits": metrics["exact_hits"] if count and family in ("poisson", "dixon_coles") else None,
-            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family in ("poisson", "dixon_coles") else None,
+            "exact_score_hits": metrics["exact_hits"] if count and family in SCORE_FAMILIES else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count and family in SCORE_FAMILIES else None,
             "actual_score_log_loss": (
                 sum(metrics["actual_score_log_loss"]) / len(metrics["actual_score_log_loss"])
                 if metrics["actual_score_log_loss"] else None
@@ -318,7 +361,7 @@ def settled_forecast_performance(
                 actual_score, actual_home, actual_away, family,
             )
 
-        if len(valid) == len(families):
+        if all(family in valid for family in core):
             matched_count += 1
             for family, (model, probabilities) in valid.items():
                 add_result(
@@ -336,7 +379,7 @@ def settled_forecast_performance(
     competition_report = {}
     for competition, family_metrics in sorted(by_competition.items()):
         common_metrics = competition_matched[competition]
-        common_count = common_metrics[families[0]]["count"]
+        common_count = common_metrics[core[0]]["count"]
         if common_count < minimum_competition_sample:
             competition_report[competition] = {
                 "withheld": True,

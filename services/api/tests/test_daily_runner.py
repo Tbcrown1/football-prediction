@@ -12,6 +12,7 @@ class DailyRunnerTests(unittest.TestCase):
         with (
             patch.object(run_daily, "ingest", return_value={"sources_ok": 23}),
             patch.object(run_daily, "evaluate", return_value={"governance": {"eligible": True}}),
+            patch.object(run_daily, "_recent_evaluation", return_value=None),
             patch.object(run_daily, "generate_forecasts", return_value={"candidate_forecasts_generated": 50}),
             patch.object(run_daily, "connect", return_value=connection),
             patch.object(run_daily, "initialize"),

@@ -3,14 +3,35 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from math import isfinite
 from typing import Any
 
-from app.forecast_archive import list_forecast_snapshots
-from app.storage import latest_model_evaluation, source_health
+from app.data_quality import select_unique_upcoming, stale_competitions
+from app.forecast_archive import list_forecast_snapshots_for_date
+from app.forecasting import MODEL_FAMILIES, OUTCOMES
+from app.storage import latest_model_evaluation, load_matches, source_health
 from app.time_utils import forecast_calendar_date
+
+
+DAILY_LIMIT = 10
+POLICY_VERSION = 2
+PICKS = {"home_win": "home", "draw": "draw", "away_win": "away"}
+
+
+def publication_settings() -> dict[str, Any]:
+    """Operator-tunable selection policy."""
+    return {
+        "horizon_days": int(os.getenv("PUBLISH_HORIZON_DAYS", "2")),
+        "minimum_confidence": float(os.getenv("MIN_PICK_CONFIDENCE", "0.5")),
+        "max_result_lag_days": int(os.getenv("MAX_RESULT_LAG_DAYS", "10")),
+    }
+
+
+def confidence_label(confidence: float) -> str:
+    return "high" if confidence >= 0.65 else "medium" if confidence >= 0.55 else "low"
 
 
 def _parse_datetime(value: Any) -> datetime | None:
@@ -108,163 +129,225 @@ def _valid_probabilities(model: Any) -> bool:
     )
 
 
+def _team_keys(record: dict[str, Any]) -> set[tuple[str, str, str]]:
+    competition = str(record.get("competition") or "").strip().casefold()
+    return {
+        (competition, str(record.get("match_date")), str(record.get(field) or "").strip().casefold())
+        for field in ("home_team", "away_team")
+    }
+
+
+def _public_forecast(forecast: dict[str, Any], model_name: str) -> dict[str, Any]:
+    model = forecast[model_name]
+    public = {key: model[key] for key in OUTCOMES}
+    # Outcome-only models borrow goal markets from the fitted goal model.
+    goals = model if "most_likely_score" in model else (
+        forecast.get("dixon_coles_decay") or forecast.get("poisson") or {}
+    )
+    for key in ("btts_yes", "over_2_5", "most_likely_score", "score_probability"):
+        if key in goals:
+            public[key] = goals[key]
+    for key in ("expected_home_goals", "expected_away_goals"):
+        value = goals.get(key, forecast.get(key))
+        if value is not None:
+            public[key] = value
+    return public
+
+
 def publish_eligible_forecasts(
     connection,
     *,
     forecast_date: str | None = None,
     now: datetime | None = None,
     max_evaluation_age_days: int = 7,
-    limit: int = 10,
+    limit: int = DAILY_LIMIT,
 ) -> dict[str, Any]:
-    """Publish only the promoted model's valid forecasts; never mutate candidates."""
+    """Publish the most confident valid forecasts, at most ten per match date.
+
+    Publications are immutable. A later run only fills unused slots.
+    """
     initialize_publications(connection)
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     target_date = forecast_date or forecast_calendar_date(current)
+    settings = publication_settings()
+
+    def blocked(reason: str) -> dict[str, Any]:
+        return {"published": False, "published_count": 0, "reason": reason}
 
     evaluation = latest_model_evaluation(connection)
     if not evaluation:
-        return {"published": False, "published_count": 0, "reason": "No model evaluation is available."}
+        return blocked("No model evaluation is available.")
 
     governance = evaluation.get("governance") or {}
     model_name = governance.get("promoted_model")
     if governance.get("eligible") is not True or not model_name:
-        return {"published": False, "published_count": 0,
-                "reason": governance.get("reason") or "No model passed the promotion gates."}
+        return blocked(governance.get("reason") or "No model passed the promotion gates.")
 
     evaluated_at = _parse_datetime(evaluation.get("evaluated_at"))
     if evaluated_at is None or evaluated_at > current or current - evaluated_at > timedelta(days=max_evaluation_age_days):
-        return {"published": False, "published_count": 0,
-                "reason": "The latest model evaluation is missing, future-dated, or too old."}
+        return blocked("The latest model evaluation is missing, future-dated, or too old.")
 
-    sources = source_health(connection)
     fresh_sources = {
-        source.get("source_url"): source
-        for source in sources
+        source["source_url"]: source
+        for source in source_health(connection)
         if source.get("fresh") is True and source.get("source_url")
     }
     if not fresh_sources:
-        return {"published": False, "published_count": 0,
-                "reason": "Publication blocked because no factual data source is currently fresh."}
+        return blocked("Publication blocked because no factual data source is currently fresh.")
 
-    candidates = list_forecast_snapshots(connection, limit=500)
-    candidate_archive_count = len(candidates)
-    target_date_candidate_count = 0
-    source_provenance_rejected_count = 0
+    matches = load_matches(connection)
+    stale = stale_competitions(
+        matches, forecast_date=target_date, max_lag_days=settings["max_result_lag_days"]
+    )
+    upcoming, _ = select_unique_upcoming(matches, forecast_date=target_date, now=current)
+    current_fixtures = {row["match_id"]: row for row in upcoming}
+    last_date = (
+        date.fromisoformat(target_date) + timedelta(days=settings["horizon_days"])
+    ).isoformat()
+
+    candidates = list_forecast_snapshots_for_date(connection, target_date)
+    rejected = {"source_provenance": 0, "missing_results": 0, "low_confidence": 0}
     records = []
     seen_matches = set()
     for candidate in candidates:
-        if candidate.get("forecast_date") != target_date:
-            continue
-        target_date_candidate_count += 1
         match_id = candidate.get("match_id")
         if not match_id or match_id in seen_matches:
             continue
+        seen_matches.add(match_id)  # the newest snapshot decides
         forecast = candidate.get("forecast") or {}
-        provenance = forecast.get("source_provenance") or {}
-        source_url = provenance.get("source_url")
-        source_checksum = provenance.get("source_checksum")
-        current_source = fresh_sources.get(source_url)
-        if (
-            current_source is None
-            or not source_checksum
-            or source_checksum != current_source.get("checksum")
-        ):
-            source_provenance_rejected_count += 1
-            continue
         fixture_date = forecast.get("match_date")
-        if not isinstance(fixture_date, str) or fixture_date < target_date:
-            continue
         try:
             date.fromisoformat(fixture_date)
-        except ValueError:
+        except (TypeError, ValueError):
             continue
-        home_team = str(candidate.get("home_team") or "").strip()
-        away_team = str(candidate.get("away_team") or "").strip()
-        if not home_team or not away_team or home_team.casefold() == away_team.casefold():
+        if not target_date <= fixture_date <= last_date:
             continue
+
+        provenance = forecast.get("source_provenance") or {}
+        source = fresh_sources.get(provenance.get("source_url"))
+        fixture = current_fixtures.get(match_id)
+        # A changed source file is fine while it still lists the same fixture.
+        if source is None or not provenance.get("source_checksum") or (
+            provenance.get("source_checksum") != source.get("checksum")
+            and (fixture is None or fixture.get("match_date") != fixture_date)
+        ):
+            rejected["source_provenance"] += 1
+            continue
+        if candidate.get("competition") in stale:
+            rejected["missing_results"] += 1
+            continue
+        home = str(candidate.get("home_team") or "").strip()
+        away = str(candidate.get("away_team") or "").strip()
+        if not home or not away or home.casefold() == away.casefold():
+            continue
+        kickoff_value = (fixture or {}).get("kickoff_time") or candidate.get("kickoff_time")
         # Same-day fixtures are published only when an explicit timezone-aware
         # kickoff timestamp proves the match has not started.
         if fixture_date == target_date:
-            kickoff = _parse_datetime(candidate.get("kickoff_time"))
+            kickoff = _parse_datetime(kickoff_value) if _has_timezone(kickoff_value) else None
             if kickoff is None or kickoff <= current:
                 continue
         model = forecast.get(model_name)
         if not _valid_probabilities(model):
             continue
-        public_model = {
-            key: model[key] for key in (
-                "home_win", "draw", "away_win", "btts_yes", "over_2_5",
-                "most_likely_score", "score_probability",
-            ) if key in model
-        }
+        pick = max(OUTCOMES, key=lambda key: model[key])
+        confidence = float(model[pick])
+        if confidence < settings["minimum_confidence"]:
+            rejected["low_confidence"] += 1
+            continue
+        others = [
+            forecast[name] for name in MODEL_FAMILIES
+            if name != "ensemble" and _valid_probabilities(forecast.get(name))
+        ]
         payload = {
             "forecast_id": candidate.get("forecast_id"),
             "match_id": match_id,
             "forecast_date": target_date,
             "match_date": fixture_date,
-            "kickoff_time": candidate.get("kickoff_time"),
+            "kickoff_time": kickoff_value,
             "competition": candidate.get("competition"),
             "home_team": candidate.get("home_team"),
             "away_team": candidate.get("away_team"),
             "model": model_name,
             "model_version": candidate.get("model_version"),
+            "policy_version": POLICY_VERSION,
+            "pick": PICKS[pick],
+            "confidence": confidence,
+            "confidence_label": confidence_label(confidence),
+            "models_agreeing": sum(1 for m in others if max(OUTCOMES, key=lambda k: m[k]) == pick),
+            "models_compared": len(others),
+            "data_source": "football-data.org" if "football-data.org" in str(provenance.get("source_url")) else "openfootball",
             "generated_at": candidate.get("generated_at"),
             "published_at": current.isoformat(),
-            "forecast": public_model,
+            "forecast": _public_forecast(forecast, model_name),
         }
         json.dumps(payload, separators=(",", ":"), allow_nan=False)
         records.append(payload)
-        seen_matches.add(match_id)
 
     # A club can appear in only one fixture per competition and calendar date.
     # Exclude every fixture involving a conflicting team; do not pick a winner.
     appearances: dict[tuple[str, str, str], int] = {}
     for record in records:
-        competition_key = str(record.get("competition") or "").strip().casefold()
-        for team in (record["home_team"], record["away_team"]):
-            key = (competition_key, record["match_date"], team.strip().casefold())
+        for key in _team_keys(record):
             appearances[key] = appearances.get(key, 0) + 1
     safe_records = [
         record for record in records
-        if all(
-            appearances[(str(record.get("competition") or "").strip().casefold(),
-                         record["match_date"], team.strip().casefold())] == 1
-            for team in (record["home_team"], record["away_team"])
-        )
+        if all(appearances[key] == 1 for key in _team_keys(record))
     ]
     excluded_conflicts = len(records) - len(safe_records)
-    eligible_candidate_count = len(safe_records)
     safe_records.sort(key=lambda record: (
-        record["match_date"],
+        -record["confidence"], -record["models_agreeing"],
         str(record.get("competition") or "").casefold(),
         str(record.get("home_team") or "").casefold(),
-        str(record.get("away_team") or "").casefold(),
     ))
-    publication_limit = max(1, min(int(limit), 10))
-    records = safe_records[:publication_limit]
 
-    if not records:
+    daily_limit = max(1, min(int(limit), DAILY_LIMIT))
+    selected: list[dict[str, Any]] = []
+    totals: dict[str, int] = {}
+    for match_date in sorted({record["match_date"] for record in safe_records}):
+        existing = [
+            item for item in _records_for_match_date(connection, match_date)
+            if item.get("policy_version") == POLICY_VERSION
+        ]
+        taken_ids = {item.get("match_id") for item in existing}
+        taken_teams = set().union(*(_team_keys(item) for item in existing))
+        slots = daily_limit - len(taken_ids)
+        chosen = [
+            record for record in safe_records
+            if record["match_date"] == match_date
+            and record["match_id"] not in taken_ids
+            and not _team_keys(record) & taken_teams
+        ][:max(0, slots)]
+        selected.extend(chosen)
+        totals[match_date] = len(taken_ids) + len(chosen)
+
+    summary = {
+        "candidate_archive_count": len(candidates),
+        "target_date_candidate_count": len(candidates),
+        "source_provenance_rejected_count": rejected["source_provenance"],
+        "missing_results_rejected_count": rejected["missing_results"],
+        "low_confidence_rejected_count": rejected["low_confidence"],
+        "competitions_withheld_for_missing_results": sorted(stale),
+        "candidate_count": len(safe_records),
+        "selected_count": len(selected),
+        "publication_target_count": daily_limit,
+        "excluded_conflicting_fixture_count": excluded_conflicts,
+        "published_by_match_date": totals,
+    }
+    if not safe_records:
         return {
-            "published": False, "published_count": 0,
-            "candidate_archive_count": candidate_archive_count,
-            "target_date_candidate_count": target_date_candidate_count,
-            "source_provenance_rejected_count": source_provenance_rejected_count,
-            "candidate_count": eligible_candidate_count, "selected_count": 0,
-            "publication_target_count": publication_limit,
-            "excluded_conflicting_fixture_count": excluded_conflicts,
-            "reason": "No eligible future fixtures remain after publication and fixture-integrity checks.",
+            **blocked("No eligible future fixtures remain after publication and fixture-integrity checks."),
+            **summary,
         }
 
     inserted = 0
     evaluation_id = str(evaluation.get("evaluation_id") or "")
-    if not isinstance(connection, sqlite3.Connection):
-        from google.api_core.exceptions import AlreadyExists
-        collection = connection.collection("published_forecasts")
-        for payload in records:
-            publication_id = _publication_key(payload["match_id"], target_date, str(payload.get("model_version") or "unknown"))
-            document = collection.document(publication_id)
+    for payload in selected:
+        publication_id = _publication_key(payload["match_id"], payload["match_date"], f"policy-{POLICY_VERSION}")
+        if not isinstance(connection, sqlite3.Connection):
+            from google.api_core.exceptions import AlreadyExists
             try:
-                document.create({
+                connection.collection("published_forecasts").document(publication_id).create({
                     **payload,
                     "publication_id": publication_id,
                     "evaluation_id": evaluation_id,
@@ -272,9 +355,7 @@ def publish_eligible_forecasts(
                 inserted += 1
             except AlreadyExists:
                 continue
-    else:
-        for payload in records:
-            publication_id = _publication_key(payload["match_id"], target_date, str(payload.get("model_version") or "unknown"))
+        else:
             cursor = connection.execute(
                 """INSERT OR IGNORE INTO published_forecasts(
                     publication_id, match_id, forecast_date, published_at,
@@ -285,26 +366,26 @@ def publish_eligible_forecasts(
                  json.dumps(payload, separators=(",", ":"), allow_nan=False)),
             )
             inserted += cursor.rowcount
+    if isinstance(connection, sqlite3.Connection):
         connection.commit()
 
-    total_published = len(list_published_forecasts(
-        connection, forecast_date=target_date, limit=500
-    ))
+    total_published = sum(totals.values())
     return {
+        **summary,
         "published": total_published > 0,
         "published_count": total_published,
         "newly_published_count": inserted,
-        "candidate_archive_count": candidate_archive_count,
-        "target_date_candidate_count": target_date_candidate_count,
-        "source_provenance_rejected_count": source_provenance_rejected_count,
-        "candidate_count": eligible_candidate_count,
-        "selected_count": len(records),
-        "publication_target_count": publication_limit,
-        "excluded_conflicting_fixture_count": excluded_conflicts,
         "model": model_name,
         "forecast_date": target_date,
         "reason": None if total_published else "No eligible candidates.",
     }
+
+
+def _has_timezone(value: Any) -> bool:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).tzinfo is not None
+    except ValueError:
+        return False
 
 
 def list_published_forecasts(connection, *, forecast_date: str, limit: int = 10) -> list[dict[str, Any]]:
@@ -329,29 +410,34 @@ def list_published_forecasts(connection, *, forecast_date: str, limit: int = 10)
 
 
 
-def list_published_forecasts_for_match_date(
-    connection, *, match_date: str, limit: int = 500
-) -> list[dict[str, Any]]:
-    """Return the latest safe public forecast for each fixture on a match date."""
-    date.fromisoformat(match_date)
-    limit = max(1, min(int(limit), 500))
+def _records_for_match_date(connection, match_date: str) -> list[dict[str, Any]]:
     if not isinstance(connection, sqlite3.Connection):
         query = connection.collection("published_forecasts").where(
             "match_date", "==", match_date
         )
-        records = [document.to_dict() for document in query.stream()]
-    else:
-        rows = connection.execute(
-            """SELECT payload_json FROM published_forecasts
-               WHERE json_extract(payload_json, '$.match_date') = ?
-               ORDER BY published_at DESC, match_id""",
-            (match_date,),
-        ).fetchall()
-        records = [json.loads(row["payload_json"]) for row in rows]
+        return [document.to_dict() for document in query.stream()]
+    rows = connection.execute(
+        """SELECT payload_json FROM published_forecasts
+           WHERE json_extract(payload_json, '$.match_date') = ?
+           ORDER BY published_at DESC, match_id""",
+        (match_date,),
+    ).fetchall()
+    return [json.loads(row["payload_json"]) for row in rows]
 
-    safe = _safe_public_records(records)
-    # A fixture can have immutable publications from multiple forecast dates.
-    # Show only its latest valid publication in the day view.
+
+def list_published_forecasts_for_match_date(
+    connection, *, match_date: str, limit: int = DAILY_LIMIT
+) -> list[dict[str, Any]]:
+    """Return the day's board: at most ten, most confident first."""
+    initialize_publications(connection)
+    date.fromisoformat(match_date)
+    limit = max(1, min(int(limit), DAILY_LIMIT))
+    records = _records_for_match_date(connection, match_date)
+    # Once a date has picks from the current policy, older uncapped records for
+    # that date are no longer shown.
+    ranked = [r for r in records if r.get("policy_version") == POLICY_VERSION]
+
+    safe = _safe_public_records(ranked or records)
     latest_by_match: dict[str, dict[str, Any]] = {}
     for record in sorted(
         safe, key=lambda item: str(item.get("published_at") or ""), reverse=True
@@ -359,7 +445,7 @@ def list_published_forecasts_for_match_date(
         latest_by_match.setdefault(str(record["match_id"]), record)
     result = list(latest_by_match.values())
     result.sort(key=lambda item: (
-        str(item.get("kickoff_time") or "99:99"),
+        -float(item.get("confidence") or max(item["forecast"][key] for key in OUTCOMES)),
         str(item.get("competition") or "").casefold(),
         str(item.get("home_team") or "").casefold(),
     ))
@@ -422,7 +508,7 @@ def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def publication_status(connection, *, forecast_date: str) -> dict[str, Any]:
-    records = list_published_forecasts(connection, forecast_date=forecast_date)
+    records = list_published_forecasts_for_match_date(connection, match_date=forecast_date)
     return {
         "published": bool(records),
         "published_count": len(records),
