@@ -1,6 +1,8 @@
 from datetime import date, datetime, timezone
 from collections import defaultdict
+import os
 import sqlite3
+import time
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,13 +13,14 @@ from app.storage import (
     latest_forecast_performance,
 )
 from app.publication import (
-    list_published_forecasts, list_published_forecasts_for_match_date, publication_status,
+    list_published_forecasts_for_match_date, publication_status,
 )
 from app.time_utils import forecast_calendar_date
 
 
 class Settings(BaseSettings):
-    app_env: str = "development"
+    # A Cloud Run service with no explicit setting must not expose internals.
+    app_env: str = "production" if os.getenv("K_SERVICE") else "development"
     cors_origins: str = "http://localhost:5173"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -94,6 +97,25 @@ app.add_middleware(
 )
 
 
+CACHE_SECONDS = 300
+_cache: dict[tuple, tuple[float, dict]] = {}
+
+
+def _cached(key: tuple, build):
+    """Serve repeat public requests from memory so traffic cannot drain quota."""
+    if not production:
+        return build()
+    now = time.monotonic()
+    hit = _cache.get(key)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    value = build()
+    if len(_cache) >= 256:
+        _cache.clear()
+    _cache[key] = (now, value)
+    return value
+
+
 @app.get("/health")
 def health():
     """Liveness endpoint; it does not depend on external storage."""
@@ -139,19 +161,25 @@ def readiness():
 @app.get("/api/v1/forecasts/today")
 def todays_forecasts():
     """Return only immutable, governance-approved public forecast records."""
-    today = forecast_calendar_date()
-    connection = connect()
-    try:
-        initialize(connection)
-        items = list_published_forecasts(connection, forecast_date=today)
-        return {
-            "date": today,
-            "items": items,
-            "published": bool(items),
-            "message": None if items else "No forecasts have passed all publication checks for today.",
-        }
-    finally:
-        connection.close()
+    return _board(forecast_calendar_date(), "today")
+
+
+def _board(match_date: str, label: str):
+    def build():
+        connection = connect()
+        try:
+            initialize(connection)
+            items = list_published_forecasts_for_match_date(connection, match_date=match_date)
+            return {
+                "date": match_date,
+                "items": items,
+                "published": bool(items),
+                "message": None if items else f"No forecasts have passed all publication checks for {label}.",
+            }
+        finally:
+            connection.close()
+
+    return _cached(("board", match_date, label), build)
 
 
 
@@ -171,25 +199,16 @@ def forecasts_by_match_date(match_date: str):
             detail="match_date must use YYYY-MM-DD format.",
         )
 
-    connection = connect()
-    try:
-        initialize(connection)
-        items = list_published_forecasts_for_match_date(
-            connection, match_date=match_date, limit=500
-        )
-        return {
-            "date": match_date,
-            "items": items,
-            "published": bool(items),
-            "message": None if items else "No forecasts have passed all publication checks for this match date.",
-        }
-    finally:
-        connection.close()
+    return _board(match_date, "this match date")
 
 
 @app.get("/api/v1/public/status")
 def public_status():
     """Return a deliberately limited status summary for the public website."""
+    return _cached(("status",), _public_status)
+
+
+def _public_status():
     connection = connect()
     try:
         initialize(connection)
@@ -254,6 +273,9 @@ def public_status():
         return {
             "dataHealth": {
                 "source_count": len(sources),
+                "primary_feed": any(
+                    "football-data.org" in str(source.get("source_url")) for source in sources
+                ),
                 "fresh_source_count": sum(
                     1 for source in sources if source["fresh"]
                 ),

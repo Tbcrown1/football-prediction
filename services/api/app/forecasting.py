@@ -14,6 +14,24 @@ from app.models.poisson import (
 from app.models.dixon_coles import apply_correction
 from app.models.elo import outcome_probabilities as elo_outcome_probabilities
 from app.models.ml_outcome import fit_model as fit_ml_model, predict_probabilities as ml_probabilities
+from app.models.advanced import decay_matrix, fit_decay_dixon_coles, margin_elo
+
+MODEL_FAMILIES = (
+    "poisson", "dixon_coles", "elo", "ml_logistic",
+    "dixon_coles_decay", "elo_margin", "ensemble",
+)
+SCORE_FAMILIES = ("poisson", "dixon_coles", "dixon_coles_decay")
+ENSEMBLE_MEMBERS = ("dixon_coles", "dixon_coles_decay", "elo_margin", "ml_logistic")
+OUTCOMES = ("home_win", "draw", "away_win")
+MODEL_VERSION = "candidates-0.5"
+
+
+def ensemble_probabilities(models: dict[str, Any]) -> dict[str, float] | None:
+    """Equal-weight average; needs at least three members."""
+    members = [models[name] for name in ENSEMBLE_MEMBERS if models.get(name)]
+    if len(members) < 3:
+        return None
+    return {key: sum(m[key] for m in members) / len(members) for key in OUTCOMES}
 
 
 def _value(row: Any, key: str):
@@ -110,6 +128,7 @@ def forecast_fixture(
     dixon_coles_rho: float = -0.08,
     ml_model: dict[str, Any] | None = None,
     fit_ml: bool = False,
+    decay_model: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Generate separate Poisson, Dixon-Coles, Elo and optional ML outputs."""
     rows = list(history)
@@ -132,6 +151,17 @@ def forecast_fixture(
     )
     ml = ml_probabilities(fixture, rows, candidate_ml_model)
 
+    decay = None
+    fitted = decay_matrix(fixture, decay_model)
+    if fitted is not None:
+        decay = _forecast_from_matrix(fitted[2])
+        decay["expected_home_goals"], decay["expected_away_goals"] = fitted[0], fitted[1]
+    elo_margin = margin_elo(fixture, rows)
+    ensemble = ensemble_probabilities({
+        "dixon_coles": dixon_coles, "dixon_coles_decay": decay,
+        "elo_margin": elo_margin, "ml_logistic": ml,
+    })
+
     return {
         "fixture_id": _value(fixture, "match_id"),
         "competition": _value(fixture, "competition"),
@@ -144,9 +174,12 @@ def forecast_fixture(
         "dixon_coles": dixon_coles,
         "elo": elo,
         "ml_logistic": ml,
+        "dixon_coles_decay": decay,
+        "elo_margin": elo_margin,
+        "ensemble": ensemble,
         # The public-facing baseline remains explicitly Poisson until weights
         # are learned and validated on a separate chronological calibration set.
-        "model_version": "poisson-dixon-coles-elo-ml-candidates-0.4",
+        "model_version": MODEL_VERSION,
     }
 
 
@@ -201,19 +234,28 @@ def chronological_backtest(
             "score_rows": 0,
             "target_dates": set(),
         }
-        for name in ("poisson", "dixon_coles", "elo", "ml_logistic")
+        for name in MODEL_FAMILIES
     }
     baseline_brier: list[float] = []
     expected_home_errors: list[float] = []
     expected_away_errors: list[float] = []
     ml_model_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    decay_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
 
     for target in completed:
         competition = _value(target, "competition")
         target_date = _value(target, "match_date")
         history = completed_before(rows, competition, target_date)
+        # Refit monthly; a model fitted on the month's first date never
+        # contains a result dated on or after any later target.
+        decay_key = (competition, target_date[:7])
+        if decay_key not in decay_cache:
+            decay_cache[decay_key] = fit_decay_dixon_coles(
+                history, competition, as_of=target_date
+            )
         forecast = forecast_fixture(
-            target, history, min_team_matches=min_team_matches
+            target, history, min_team_matches=min_team_matches,
+            decay_model=decay_cache[decay_key],
         )
         if forecast is None:
             continue
@@ -288,6 +330,24 @@ def chronological_backtest(
             metrics["brier"].append(_brier(probs, actual))
             metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
             metrics["baseline_brier"].append(_brier(baseline, actual))
+            metrics["baseline_log_loss"].append(baseline_log_loss)
+            metrics["score_rows"] += 1
+
+        ensemble = ensemble_probabilities({**forecast, "ml_logistic": ml})
+        for name, model in (
+            ("dixon_coles_decay", forecast["dixon_coles_decay"]),
+            ("elo_margin", forecast["elo_margin"]),
+            ("ensemble", ensemble),
+        ):
+            if model is None:
+                continue
+            probs = [model[key] for key in OUTCOMES]
+            metrics = model_scores[name]
+            metrics["target_dates"].add(target_date)
+            metrics["brier"].append(_brier(probs, actual))
+            metrics["log_loss"].append(-log(max(probs[actual], 1e-15)))
+            metrics["baseline_brier"].append(_brier(baseline, actual))
+            metrics["baseline_log_loss"].append(baseline_log_loss)
             metrics["score_rows"] += 1
 
     report: dict[str, Any] = {
@@ -313,10 +373,10 @@ def chronological_backtest(
                 sum(metrics["baseline_log_loss"]) / len(metrics["baseline_log_loss"])
                 if metrics["baseline_log_loss"] else None
             ),
-            "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
+            "exact_score_hits": metrics["exact_hits"] if name in SCORE_FAMILIES else None,
             "exact_score_hit_rate": (
                 metrics["exact_hits"] / metrics["score_rows"]
-                if name in ("poisson", "dixon_coles") and metrics["score_rows"] else None
+                if name in SCORE_FAMILIES and metrics["score_rows"] else None
             ),
             "score_log_loss": (
                 sum(metrics["score_log_loss"]) / len(metrics["score_log_loss"])
@@ -340,6 +400,27 @@ def chronological_backtest(
     }
     report["model_version"] = "candidate-comparison-0.3"
     return report
+
+
+def _daily_top_picks(
+    picks: list[tuple[str, float, bool]], *, limit: int = 10, minimum: float = 0.5
+) -> dict[str, Any]:
+    """How the public selection rule would have done on the holdout dates."""
+    by_date: dict[str, list[tuple[float, bool]]] = {}
+    for day, confidence, hit in picks:
+        if confidence >= minimum:
+            by_date.setdefault(day, []).append((confidence, hit))
+    chosen = [
+        item for day in by_date.values()
+        for item in sorted(day, key=lambda value: value[0], reverse=True)[:limit]
+    ]
+    return {
+        "picks": len(chosen),
+        "match_dates": len(by_date),
+        "hit_rate": sum(hit for _, hit in chosen) / len(chosen) if chosen else None,
+        "mean_confidence": sum(c for c, _ in chosen) / len(chosen) if chosen else None,
+        "minimum_confidence": minimum,
+    }
 
 
 def chronological_holdout_backtest(
@@ -382,7 +463,9 @@ def chronological_holdout_backtest(
         default=None,
     )
     outcomes = ("home_win", "draw", "away_win")
-    model_names = ("poisson", "dixon_coles", "elo", "ml_logistic")
+    model_names = MODEL_FAMILIES
+    picks: dict[str, list[tuple[str, float, bool]]] = {name: [] for name in model_names}
+    holdout_decay_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
     scored: dict[str, dict[str, Any]] = {
         name: {
             "brier": [],
@@ -409,7 +492,15 @@ def chronological_holdout_backtest(
             continue
         competition = _value(target, "competition")
         history = completed_before(rows, competition, target_date)
-        forecast = forecast_fixture(target, history, min_team_matches=min_team_matches)
+        decay_key = (competition, target_date[:7])
+        if decay_key not in holdout_decay_cache:
+            holdout_decay_cache[decay_key] = fit_decay_dixon_coles(
+                history, competition, as_of=target_date
+            )
+        forecast = forecast_fixture(
+            target, history, min_team_matches=min_team_matches,
+            decay_model=holdout_decay_cache[decay_key],
+        )
         if forecast is None:
             continue
         # Retrain the holdout ML candidate once per competition/month. Feature
@@ -445,8 +536,13 @@ def chronological_holdout_backtest(
         baseline_log_loss = -log(max(baseline[actual_idx], 1e-15))
         evaluated += 1
 
+        blended = ensemble_probabilities({**forecast, "ml_logistic": holdout_ml})
         for name in model_names:
-            model = holdout_ml if name == "ml_logistic" else forecast.get(name)
+            model = (
+                holdout_ml if name == "ml_logistic"
+                else blended if name == "ensemble"
+                else forecast.get(name)
+            )
             if not model:
                 continue
             probs = [float(model[key]) for key in outcomes]
@@ -459,7 +555,11 @@ def chronological_holdout_backtest(
             metrics["outcome_hits"] += max(range(3), key=lambda i: probs[i]) == actual_idx
             baseline_scores[name].append(_brier(baseline, actual_idx))
             baseline_log_losses[name].append(baseline_log_loss)
-            if name in ("poisson", "dixon_coles"):
+            picks[name].append((
+                target_date, max(probs),
+                max(range(3), key=lambda i: probs[i]) == actual_idx,
+            ))
+            if name in SCORE_FAMILIES:
                 metrics["exact_hits"] += model["most_likely_score"] == f"{actual_home}-{actual_away}"
                 actual_score_probability = _actual_score_probability(
                     model, actual_home, actual_away
@@ -509,8 +609,8 @@ def chronological_holdout_backtest(
                 sum(baseline_log_losses[name]) / len(baseline_log_losses[name])
                 if baseline_log_losses[name] else None
             ),
-            "exact_score_hits": metrics["exact_hits"] if name in ("poisson", "dixon_coles") else None,
-            "exact_score_hit_rate": metrics["exact_hits"] / count if count and name in ("poisson", "dixon_coles") else None,
+            "exact_score_hits": metrics["exact_hits"] if name in SCORE_FAMILIES else None,
+            "exact_score_hit_rate": metrics["exact_hits"] / count if count and name in SCORE_FAMILIES else None,
             "score_log_loss": (
                 sum(metrics["score_log_loss"]) / len(metrics["score_log_loss"])
                 if metrics["score_log_loss"] else None
@@ -520,6 +620,7 @@ def chronological_holdout_backtest(
                 if metrics["actual_score_probability"] else None
             ),
             "outcome_accuracy": metrics["outcome_hits"] / count if count else None,
+            "daily_top_picks": _daily_top_picks(picks[name]),
             "calibration": calibration,
             "mean_expected_calibration_error": sum(ece_values) / len(ece_values) if ece_values else None,
         }

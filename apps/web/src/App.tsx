@@ -20,6 +20,29 @@ function weekDates(dateKey: string) {
   value.setUTCDate(value.getUTCDate() - value.getUTCDay());
   return Array.from({ length: 7 }, (_, index) => shiftDate(value.toISOString().slice(0, 10), index));
 }
+function kickoffLabel(value: string | null) {
+  if (!value) return "Kickoff time unavailable";
+  // Only timestamps that carry a timezone can be converted safely.
+  if (/T.*(Z|[+-]\d{2}:?\d{2})$/.test(value)) {
+    const time = new Date(value);
+    if (!Number.isNaN(time.getTime())) return time.toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" }) + " WAT";
+  }
+  return value + " (local kickoff)";
+}
+function pickLabel(f: Forecast) {
+  if (f.pick === "home") return f.home + " to win";
+  if (f.pick === "away") return f.away + " to win";
+  return "Draw";
+}
+const METHODS = [
+  ["GOAL PROBABILITY", "Poisson", "Expected goals from each team's attack and defence in its league, turned into a table of score probabilities."],
+  ["LOW-SCORE ADJUSTMENT", "Dixon–Coles", "The Poisson table with a correction for 0–0, 1–0, 0–1 and 1–1 results."],
+  ["RECENT FORM WEIGHTED", "Time-decay Dixon–Coles", "Fits team attack and defence with newer matches counting for more, and learns the low-score correction from the data."],
+  ["TEAM STRENGTH", "Elo", "Ratings updated after every result, converted into home, draw and away probabilities."],
+  ["MARGIN OF VICTORY", "Goal-margin Elo", "Elo ratings that also count how big each win was and ease back towards average between seasons."],
+  ["MACHINE LEARNING", "Logistic model", "A statistical classifier trained only on matches played before the one being predicted."],
+  ["COMBINATION", "Ensemble", "An average of several of these models. It has to pass the same tests as any single model."],
+] as const;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function App() {
@@ -45,7 +68,7 @@ export default function App() {
       } catch (e) { if (active) setError(e instanceof Error ? e.message : "Unable to refresh forecasts."); }
       finally { if (active) setLoading(false); }
     };
-    setLoading(true); void load();
+    setItems([]); setError(""); setLoading(true); void load();
     const timer = window.setInterval(() => { void load(true); }, 5 * 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, [selectedDate]);
@@ -53,7 +76,7 @@ export default function App() {
   return <main className="shell">
     <header className="topbar">
       <a className="brand" href="#"><span className="brand-mark"><Activity size={20}/></span> FPE<span className="brand-muted"> / ENGINE</span></a>
-      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#history">Results archive</a></nav>
+      <nav><a className="active" href="#today">Today</a><a href="#method">Methodology</a><a href="#performance">Results archive</a></nav>
       <span className="live-pill"><i/> AUTONOMOUS MODEL</span>
     </header>
 
@@ -86,7 +109,7 @@ export default function App() {
       </div>
     </section>
     <section className="section-head" id="today">
-      <div><div className="eyebrow">THE DAILY BOARD</div><h2>{WEEKDAYS[new Date(selectedDate + "T12:00:00Z").getUTCDay()]}, {new Date(selectedDate + "T12:00:00Z").toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" })}</h2><p>Published forecasts for fixtures scheduled on this date. Predictions are estimates, not certainties.</p></div>
+      <div><div className="eyebrow">THE DAILY BOARD</div><h2>{WEEKDAYS[new Date(selectedDate + "T12:00:00Z").getUTCDay()]}, {new Date(selectedDate + "T12:00:00Z").toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" })}</h2><p>Up to 10 highest-confidence forecasts for this date, strongest first. Predictions are estimates, not certainties.</p></div>
       <div className="count"><strong>{items.length}</strong><span> MATCHES</span></div>
     </section>
     <p className="refresh-note">{lastUpdated ? "Board checked " + lastUpdated.toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" }) + " WAT · automatically checks for updates every 5 minutes" : "Connecting to the live forecast board…"}</p>
@@ -98,10 +121,18 @@ export default function App() {
     <section className="forecast-list">
       {items.map((f, index) => <article className="match-card" key={f.id}>
         <div className="match-index">{String(index + 1).padStart(2, "0")}</div>
-        <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(`${f.matchDate}T12:00:00`).toLocaleDateString()} <span>·</span> {f.kickoff ? f.kickoff : "Kickoff time unavailable"}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div></div>
+        <div className="match-main"><div className="match-meta">{f.competition} <span>·</span> {new Date(`${f.matchDate}T12:00:00`).toLocaleDateString()} <span>·</span> {kickoffLabel(f.kickoff)}</div><div className="teams"><strong>{f.home}</strong><span>vs</span><strong>{f.away}</strong></div>
+          <div className="match-extra">
+            {f.expectedHomeGoals != null && f.expectedAwayGoals != null && <span>Expected goals {f.expectedHomeGoals.toFixed(1)} – {f.expectedAwayGoals.toFixed(1)}</span>}
+            {f.bttsYes != null && <span>Both score {pct(f.bttsYes)}</span>}
+            {f.over25 != null && <span>Over 2.5 {pct(f.over25)}</span>}
+            {f.modelsAgreeing != null && <span>{f.modelsAgreeing}/{f.modelsCompared} models agree</span>}
+          </div></div>
         <div className="probabilities"><div><span>HOME</span><b>{pct(f.homeWin)}</b></div><div><span>DRAW</span><b>{pct(f.draw)}</b></div><div><span>AWAY</span><b>{pct(f.awayWin)}</b></div></div>
         <div className="score"><span>TOP SCORELINE</span><strong>{f.mostLikelyScore}</strong><small>{f.scoreProbability == null ? "—" : `${pct(f.scoreProbability)} probability`}</small></div>
-        <div className="confidence low">{f.model} model</div>
+        {f.pick && f.confidence != null
+          ? <div className={"confidence " + (f.confidenceLabel ?? "low")}><b>{pickLabel(f)}</b>{pct(f.confidence)} · {f.confidenceLabel} confidence</div>
+          : <div className="confidence">{f.model.replaceAll("_", " ")} model</div>}
       </article>)}
     </section>
 
@@ -119,7 +150,7 @@ export default function App() {
         <table>
           <thead><tr><th>MODEL</th><th>FIXTURES</th><th>BRIER ↓</th><th>LOG LOSS ↓</th><th>OUTCOME ACC.</th><th>EXACT SCORE</th></tr></thead>
           <tbody>{Object.entries(performance.matched_sample?.models ?? {}).map(([name, model]) => <tr key={name}>
-            <td>{name.replace("_", " ")}</td><td>{model.evaluated_matches}</td><td>{metric(model.brier_score)}</td><td>{metric(model.log_loss)}</td><td>{model.outcome_accuracy == null ? "—" : pct(model.outcome_accuracy)}</td><td>{model.exact_score_hit_rate == null ? "N/A" : pct(model.exact_score_hit_rate)}</td>
+            <td>{name.replaceAll("_", " ")}</td><td>{model.evaluated_matches}</td><td>{metric(model.brier_score)}</td><td>{metric(model.log_loss)}</td><td>{model.outcome_accuracy == null ? "—" : pct(model.outcome_accuracy)}</td><td>{model.exact_score_hit_rate == null ? "N/A" : pct(model.exact_score_hit_rate)}</td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -129,37 +160,18 @@ export default function App() {
     <section className="section-head" id="method">
       <div>
         <div className="eyebrow">HOW THE ENGINE WORKS</div>
-        <h2>Four independent prediction models</h2>
-        <p>Each model produces its own estimate from factual match history. The candidates are compared independently; they are not blended into an unvalidated consensus.</p>
+        <h2>Independent models, tested before use</h2>
+        <p>Each method is back-tested on the same matches in date order. Only the one that passes the checks with the lowest error on recent matches publishes forecasts.</p>
       </div>
     </section>
     <section className="method-grid" aria-label="Prediction methodology">
-      <article>
-        <span>01 · GOAL PROBABILITY</span>
-        <h3>Poisson model</h3>
-        <p>Estimates each team's expected goals using earlier completed matches in the same competition. Home attack, home defence, away attack and away defence are compared with league scoring averages, with shrinkage toward those averages when samples are limited.</p>
-        <small>The expected goal rates are converted into a score-probability matrix. The matrix supplies 1X2, both-teams-to-score, over-2.5 and most-likely-score estimates.</small>
-      </article>
-      <article>
-        <span>02 · LOW-SCORE ADJUSTMENT</span>
-        <h3>Dixon–Coles model</h3>
-        <p>Starts from the Poisson score matrix and applies a correction to the low-score outcomes, particularly 0–0, 1–0, 0–1 and 1–1. This is intended to account for dependence that a basic independent-goals model can miss.</p>
-        <small>The corrected matrix is then used to calculate the same match-market probabilities and scoreline estimates.</small>
-      </article>
-      <article>
-        <span>03 · TEAM STRENGTH</span>
-        <h3>Elo model</h3>
-        <p>Uses team-strength ratings updated from completed match results. The rating difference, together with the model's home-advantage treatment, is converted into estimated home-win, draw and away-win probabilities.</p>
-        <small>Elo provides an outcome-probability perspective separate from the goal-score distribution models.</small>
-      </article>
-      <article>
-        <span>04 · MACHINE LEARNING</span>
-        <h3>ML Logistic model</h3>
-        <p>Fits a multinomial logistic model to historical match features, including team form and scoring/conceding information. It estimates the probabilities of a home win, draw or away win.</p>
-        <small>Training data must precede the fixture being evaluated. The model is treated as a candidate, not assumed to be more accurate because it uses machine learning.</small>
-      </article>
+      {METHODS.map(([tag, title, body], index) => <article key={title}>
+        <span>{String(index + 1).padStart(2, "0")} · {tag}</span>
+        <h3>{title}</h3>
+        <p>{body}</p>
+      </article>)}
       <article className="method-governance">
-        <span>05 · EVIDENCE BEFORE PUBLISHING</span>
+        <span>EVIDENCE BEFORE PUBLISHING</span>
         <h3>Chronological evaluation</h3>
         <p>Historical fixtures are tested in date order. For each target match, only completed results strictly before its date may be used; matches on the same date are excluded to prevent future-information leakage.</p>
         <small>Promotion requires at least 300 evaluated matches in both rolling evaluation and a separate later-date holdout, plus at least a 1% Brier-score improvement over the matched baseline in both. The model must pass separate chronological rolling and holdout gates; each fixture then passes freshness, date, probability and integrity checks before publication.</small>
@@ -167,10 +179,15 @@ export default function App() {
     </section>
 
     <section className="metrics" aria-label="Model principles">
-      <div><BarChart3/><span>MODEL CANDIDATES</span><strong>Poisson · Dixon–Coles · Elo · ML</strong><small>Compared independently; no arbitrary blend</small></div>
+      <div><BarChart3/><span>MODEL CANDIDATES</span><strong>{METHODS.length} methods</strong><small>Compared on the same historical matches</small></div>
       <div><TrendingUp/><span>PERFORMANCE</span><strong>{modelStatus?.evaluated ? "Evaluation recorded" : "Awaiting evaluation"}</strong><small>No unverified accuracy claims</small></div>
       <div><ShieldCheck/><span>INTEGRITY</span><strong>Independent inputs</strong><small>Fixtures and results, not rival tips</small></div>
     </section>
-    <footer id="history"><span>FOOTBALL PREDICTION ENGINE</span><span>Forecasts are estimates · No guaranteed outcomes</span></footer>
+    <footer>
+      <span>FOOTBALL PREDICTION ENGINE</span>
+      <span>18+ only · Forecasts are estimates, not betting advice · No guaranteed outcomes · If you bet, only risk what you can afford to lose</span>
+      <span>No accounts or sign-in. Our hosting providers may log standard request data such as IP address.</span>
+      {dataHealth?.primary_feed && <span>Football data provided by the Football-Data.org API</span>}
+    </footer>
   </main>;
 }

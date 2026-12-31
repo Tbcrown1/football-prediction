@@ -11,8 +11,11 @@ generates private candidate snapshots, and invokes governed publication.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import logging
+import os
 
+from app.ingestion import football_data_org
 from app.ingestion.openfootball import (
     SourceSpec,
     default_sources,
@@ -52,11 +55,15 @@ def run(sources: list[SourceSpec] | None = None) -> dict:
 
     try:
         source_list = sources if sources is not None else default_sources()
+        known_teams: dict[str, set[str]] = {}
 
         for spec in source_list:
             try:
                 raw = fetch_source(spec.url)
                 rows = parse_source(raw, spec)
+                known_teams.setdefault(spec.competition, set()).update(
+                    name for row in rows for name in (row["home_team"], row["away_team"])
+                )
                 checksum = source_checksum(raw)
 
                 upserted = upsert_matches(
@@ -111,6 +118,10 @@ def run(sources: list[SourceSpec] | None = None) -> dict:
                         "Could not record failed source status"
                     )
 
+        token = os.getenv("FOOTBALL_DATA_ORG_TOKEN", "").strip()
+        if sources is None and token:
+            _ingest_primary(connection, token, known_teams, report)
+
         report["database_matches"] = count_matches(connection)
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
 
@@ -119,6 +130,34 @@ def run(sources: list[SourceSpec] | None = None) -> dict:
 
     logger.info("Pipeline finished: %s", report)
     return report
+
+
+def _ingest_primary(connection, token: str, known_teams: dict, report: dict) -> None:
+    """Refresh the current season of each supported league from the primary feed."""
+    today = datetime.now(timezone.utc).date()
+    year = today.year if today.month >= 7 else today.year - 1
+    season = f"{year}-{str(year + 1)[-2:]}"
+    for competition, code in football_data_org.LEAGUES.items():
+        url = football_data_org.source_url(code, year)
+        try:
+            raw = football_data_org.fetch(url, token)
+            rows = football_data_org.parse_matches(
+                raw, competition=competition, season=season, url=url,
+                known_teams=known_teams.get(competition, set()),
+            )
+            # Hash the facts only: raw payloads carry volatile timestamps.
+            checksum = source_checksum(json.dumps(rows, sort_keys=True))
+            report["matches_upserted"] += upsert_matches(
+                connection, rows, source_checksum=checksum
+            )
+            save_source_snapshot(connection, url, checksum, len(rows))
+            report["sources_ok"] += 1
+            report["matches_seen"] += len(rows)
+        except Exception as exc:
+            report["sources_failed"] += 1
+            report["errors"].append({"url": url, "error": str(exc)})
+            logger.warning("Source failed: %s (%s)", url, exc)
+            save_source_snapshot(connection, url, "", 0, status="failed", error=str(exc))
 
 
 if __name__ == "__main__":

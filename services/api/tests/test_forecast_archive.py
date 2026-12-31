@@ -23,6 +23,9 @@ class FakeCollection:
     def __init__(self, records):
         self.records = records
 
+    def where(self, field, operator, value):
+        return self
+
     def stream(self):
         return [
             FakeSnapshot(record.get("forecast_id") or record.get("observation_id") or str(index), record)

@@ -54,7 +54,7 @@ class ForecastPublicationTests(unittest.TestCase):
             "most_likely_score": "2-1",
         }
         forecast_date = forecast_calendar_date()
-        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=2)).isoformat()
         match_id = "fixture-publication-test"
         model_version = "test-model-v1"
         record = {
@@ -295,7 +295,7 @@ class ForecastPublicationTests(unittest.TestCase):
     def test_publishes_ten_from_a_larger_safe_candidate_pool(self):
         self.add_evaluation()
         forecast_date = forecast_calendar_date()
-        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=2)).isoformat()
         records = []
         for index in range(12):
             match_id = f"fixture-publication-pool-{index}"
@@ -340,7 +340,7 @@ class ForecastPublicationTests(unittest.TestCase):
     def test_repeat_publication_reports_existing_count_without_duplicate_writes(self):
         self.add_evaluation()
         forecast_date = forecast_calendar_date()
-        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=7)).isoformat()
+        fixture_date = (date.fromisoformat(forecast_calendar_date()) + timedelta(days=2)).isoformat()
         records = []
         for index in range(10):
             match_id = f"fixture-publication-repeat-{index}"

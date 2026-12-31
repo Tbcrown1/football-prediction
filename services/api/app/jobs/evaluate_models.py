@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 
 from app.data_quality import unique_completed_history
-from app.forecasting import chronological_backtest, chronological_holdout_backtest
+from app.forecasting import MODEL_VERSION, chronological_backtest, chronological_holdout_backtest
 from app.model_governance import evaluate_promotion_eligibility
 from app.storage import connect, initialize, load_matches, save_model_evaluation
 
@@ -70,6 +70,7 @@ def run() -> dict:
         }
 
         report["holdout_validation"] = holdout
+        report["candidate_set"] = MODEL_VERSION
         governance = evaluate_promotion_eligibility(
             report, holdout_report=holdout
         )

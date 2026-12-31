@@ -5,6 +5,7 @@ from unittest.mock import patch
 from app.forecasting import (
     completed_before, estimate_goal_rates, forecast_fixture, chronological_backtest, chronological_holdout_backtest,
 )
+from app.forecasting import MODEL_FAMILIES
 from app.models.elo import expected_score, outcome_probabilities, ratings_before
 from app.models.ml_outcome import fit_model, predict_probabilities
 
@@ -107,7 +108,7 @@ class ForecastingTests(unittest.TestCase):
         self.assertTrue(report["chronological"])
         self.assertTrue(report["same_day_results_excluded"])
         self.assertEqual(
-            set(report["models"]), {"poisson", "dixon_coles", "elo", "ml_logistic"}
+            set(report["models"]), set(MODEL_FAMILIES)
         )
         self.assertEqual(report["model_version"], "candidate-comparison-0.3")
         self.assertIsNotNone(report["baseline_brier_score"])

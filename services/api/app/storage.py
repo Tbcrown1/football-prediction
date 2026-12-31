@@ -10,6 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app import bundles
+
+PRIMARY_SOURCE = "football-data.org"
 DEFAULT_DB = Path(os.getenv("FOOTBALL_DB_PATH", "data/football.sqlite3"))
 
 
@@ -291,70 +294,7 @@ def upsert_matches(
         return 0
 
     if not isinstance(connection, sqlite3.Connection):
-        from google.cloud import firestore
-
-        # Preserve source observations independently of the latest-match view.
-        for offset in range(0, len(matches), 400):
-            chunk = matches[offset:offset + 400]
-            observations = []
-            for match in chunk:
-                observation = dict(match)
-                observation["source_checksum"] = source_checksum or ""
-                observation_id = _match_observation_id(observation)
-                observation["observation_id"] = observation_id
-                observation["observed_at"] = firestore.SERVER_TIMESTAMP
-                document = connection.collection(
-                    "match_observations"
-                ).document(observation_id)
-                observations.append((observation, document))
-
-            existing_ids = {
-                snapshot.id
-                for snapshot in connection.get_all(
-                    [document for _, document in observations]
-                )
-                if snapshot.exists
-            }
-            new_observations = [
-                (observation, document)
-                for observation, document in observations
-                if document.id not in existing_ids
-            ]
-            if new_observations:
-                batch = connection.batch()
-                for observation, document in new_observations:
-                    batch.set(document, observation)
-                batch.commit()
-
-        written = 0
-        for offset in range(0, len(matches), 400):
-            chunk = matches[offset:offset + 400]
-            documents = [
-                connection.collection("matches").document(match["match_id"])
-                for match in chunk
-            ]
-            existing_by_id = {
-                snapshot.id: snapshot
-                for snapshot in connection.get_all(documents)
-                if snapshot.exists
-            }
-            batch = connection.batch()
-            for match, document in zip(chunk, documents):
-                existing = existing_by_id.get(match["match_id"])
-                payload = dict(match)
-                payload["last_seen_at"] = firestore.SERVER_TIMESTAMP
-                if existing is not None:
-                    old_data = existing.to_dict() or {}
-                    if payload.get("home_goals") is None:
-                        payload["home_goals"] = old_data.get("home_goals")
-                    if payload.get("away_goals") is None:
-                        payload["away_goals"] = old_data.get("away_goals")
-                else:
-                    payload["first_seen_at"] = firestore.SERVER_TIMESTAMP
-                batch.set(document, payload, merge=True)
-                written += 1
-            batch.commit()
-        return written
+        return _upsert_bundles(connection, matches, source_checksum or "")
 
     observed_at = datetime.now(timezone.utc).isoformat()
     observations = []
@@ -412,13 +352,106 @@ def upsert_matches(
     return connection.total_changes - before_matches
 
 
+def _upsert_bundles(connection, matches: list[dict[str, Any]], checksum: str) -> int:
+    """Write a source's bundle, and history rows, only when its content changes."""
+    from google.cloud import firestore
+
+    by_source: dict[str, list[dict[str, Any]]] = {}
+    for match in matches:
+        by_source.setdefault(match["source_url"], []).append(match)
+
+    written = 0
+    for source_url, rows in by_source.items():
+        document = connection.collection(bundles.COLLECTION).document(
+            bundles.document_id(source_url)
+        )
+        existing = document.get()
+        previous = existing.to_dict() if existing.exists else None
+        payload = bundles.pack(rows)
+        if previous and previous.get("checksum") == checksum and previous.get("rows_gzip") == payload:
+            continue
+
+        if previous:
+            old = {
+                tuple(row.get(field) for field in bundles.ROW_FIELDS)
+                for row in bundles.unpack(previous)
+            }
+            changed = [
+                row for row in rows
+                if tuple(row.get(field) for field in bundles.ROW_FIELDS) not in old
+            ]
+        else:
+            # First bundle for this source. If this exact content was already
+            # ingested by an earlier release, its history rows already exist.
+            snapshot = connection.collection("source_snapshots").document(
+                bundles.document_id(source_url)
+            ).get()
+            already = snapshot.exists and (snapshot.to_dict() or {}).get("checksum") == checksum
+            changed = [] if already else rows
+
+        for offset in range(0, len(changed), 400):
+            batch = connection.batch()
+            for row in changed[offset:offset + 400]:
+                observation = {**row, "source_checksum": checksum}
+                observation_id = _match_observation_id(observation)
+                observation["observation_id"] = observation_id
+                observation["observed_at"] = firestore.SERVER_TIMESTAMP
+                batch.set(
+                    connection.collection("match_observations").document(observation_id),
+                    observation,
+                )
+            batch.commit()
+
+        document.set({
+            "source_url": source_url,
+            "checksum": checksum,
+            "row_count": len(rows),
+            "rows_gzip": payload,
+            "updated_at": firestore.SERVER_TIMESTAMP,
+        })
+        written += len(changed)
+    return written
+
+
+def _firestore_rows(connection) -> list[dict[str, Any]]:
+    """Read bundles; fall back to stored observations only for unbundled sources."""
+    rows: list[dict[str, Any]] = []
+    bundled: set[str] = set()
+    for document in connection.collection(bundles.COLLECTION).stream():
+        data = document.to_dict()
+        bundled.add(data.get("source_url"))
+        rows.extend(bundles.unpack(data))
+
+    if not bundled:  # nothing migrated yet: read the previous layout once
+        observations = _latest_source_observations([
+            item.to_dict()
+            for item in connection.collection("match_observations").stream()
+        ])
+        seen = {_source_fixture_key(row) for row in observations}
+        return observations + [
+            item.to_dict()
+            for item in connection.collection("matches").stream()
+            if _source_fixture_key(item.to_dict()) not in seen
+        ]
+
+    for snapshot in connection.collection("source_snapshots").stream():
+        data = snapshot.to_dict() or {}
+        url = data.get("source_url")
+        if url and url not in bundled and data.get("status") == "ok" and data.get("row_count"):
+            query = connection.collection("match_observations").where("source_url", "==", url)
+            if data.get("checksum"):  # only the latest file version, not all history
+                query = query.where("source_checksum", "==", data["checksum"])
+            stored = [item.to_dict() for item in query.stream()]
+            rows.extend(_latest_source_observations(stored))
+    return rows
+
+
 def count_matches(connection) -> int:
     if not isinstance(connection, sqlite3.Connection):
-        aggregation = connection.collection("matches").count(
-            alias="match_count"
+        return sum(
+            int((document.to_dict() or {}).get("row_count", 0))
+            for document in connection.collection(bundles.COLLECTION).stream()
         )
-        result = aggregation.get()
-        return int(result[0][0].value) if result else 0
 
     return int(
         connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
@@ -538,25 +571,14 @@ def load_matches(connection) -> list[dict[str, Any]]:
         "source_url", "source_checksum",
     )
     if not isinstance(connection, sqlite3.Connection):
-        observation_rows = [
-            document.to_dict()
-            for document in connection.collection("match_observations").stream()
-        ]
-        observations = _latest_source_observations(observation_rows)
-        observed_fixture_keys = {
-            _source_fixture_key(row) for row in observations
-        }
-        legacy = [
-            document.to_dict()
-            for document in connection.collection("matches").stream()
-            if _source_fixture_key(document.to_dict()) not in observed_fixture_keys
-        ]
-        rows = observations + legacy
+        rows = _firestore_rows(connection)
         rows.sort(key=lambda row: (
             row.get("match_date", ""), row.get("competition", ""),
             row.get("home_team", ""), row.get("away_team", ""),
         ))
-        return [{key: row.get(key) for key in fields} for row in rows]
+        return _prefer_primary_source(
+            connection, [{key: row.get(key) for key in fields} for row in rows]
+        )
 
     observation_rows = [
         dict(row)
@@ -592,7 +614,30 @@ def load_matches(connection) -> list[dict[str, Any]]:
         row.get("match_date", ""), row.get("competition", ""),
         row.get("home_team", ""), row.get("away_team", ""),
     ))
-    return [{key: row.get(key) for key in fields} for row in rows]
+    return _prefer_primary_source(
+        connection, [{key: row.get(key) for key in fields} for row in rows]
+    )
+
+
+def _prefer_primary_source(connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Let a fresh primary feed replace other sources for its league season.
+
+    Two feeds rarely agree on every date and kickoff, and mixing them would
+    quarantine the fixtures as conflicts.
+    """
+    if not any(row.get("source") == PRIMARY_SOURCE for row in rows):
+        return rows
+    fresh = {item["source_url"] for item in source_health(connection) if item["fresh"]}
+    covered = {
+        (row.get("competition"), row.get("season"))
+        for row in rows
+        if row.get("source") == PRIMARY_SOURCE and row.get("source_url") in fresh
+    }
+    return [
+        row for row in rows
+        if (row.get("source") == PRIMARY_SOURCE)
+        == ((row.get("competition"), row.get("season")) in covered)
+    ]
 
 
 def save_model_evaluation(
