@@ -438,11 +438,10 @@ def _firestore_rows(connection) -> list[dict[str, Any]]:
         data = snapshot.to_dict() or {}
         url = data.get("source_url")
         if url and url not in bundled and data.get("status") == "ok" and data.get("row_count"):
-            stored = [
-                item.to_dict()
-                for item in connection.collection("match_observations")
-                .where("source_url", "==", url).stream()
-            ]
+            query = connection.collection("match_observations").where("source_url", "==", url)
+            if data.get("checksum"):  # only the latest file version, not all history
+                query = query.where("source_checksum", "==", data["checksum"])
+            stored = [item.to_dict() for item in query.stream()]
             rows.extend(_latest_source_observations(stored))
     return rows
 

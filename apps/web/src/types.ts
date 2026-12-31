@@ -27,6 +27,7 @@ export type Forecast = {
 export type DataHealth = {
   source_count: number;
   fresh_source_count: number;
+  primary_feed?: boolean;
   sources?: Array<{
     source_url: string;
     fetched_at: string | null;

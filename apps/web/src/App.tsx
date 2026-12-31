@@ -187,7 +187,7 @@ export default function App() {
       <span>FOOTBALL PREDICTION ENGINE</span>
       <span>18+ only · Forecasts are estimates, not betting advice · No guaranteed outcomes · If you bet, only risk what you can afford to lose</span>
       <span>No accounts or sign-in. Our hosting providers may log standard request data such as IP address.</span>
-      {dataHealth?.sources?.some((source) => source.source_url.includes("football-data.org")) && <span>Football data provided by the Football-Data.org API</span>}
+      {dataHealth?.primary_feed && <span>Football data provided by the Football-Data.org API</span>}
     </footer>
   </main>;
 }

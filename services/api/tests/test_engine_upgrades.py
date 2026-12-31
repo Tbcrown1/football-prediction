@@ -133,6 +133,21 @@ class PublicationCapTests(unittest.TestCase):
             second_run = publish_eligible_forecasts(case.connection)
             second = list_published_forecasts_for_match_date(case.connection, match_date=match_date)
 
+            # A record written by the previous version must stay and be counted.
+            legacy = [dict(item) for item in second]
+            for item in legacy:
+                item.pop("policy_version")
+            case.connection.execute("DELETE FROM published_forecasts")
+            for item in legacy:
+                case.connection.execute(
+                    "INSERT INTO published_forecasts (publication_id, match_id, forecast_date, published_at, model_name, payload_json)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    ("old-" + item["match_id"], item["match_id"], item["forecast_date"],
+                     item["published_at"], item["model"], json.dumps(item)))
+            self.assertEqual(publish_eligible_forecasts(case.connection)["newly_published_count"], 0)
+            self.assertEqual(
+                len(list_published_forecasts_for_match_date(case.connection, match_date=match_date)), 10)
+
             self.assertEqual(len(first), 10)
             self.assertEqual(second_run["newly_published_count"], 0)
             self.assertEqual([i["match_id"] for i in first], [i["match_id"] for i in second])

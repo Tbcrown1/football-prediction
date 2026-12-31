@@ -273,6 +273,9 @@ def _public_status():
         return {
             "dataHealth": {
                 "source_count": len(sources),
+                "primary_feed": any(
+                    "football-data.org" in str(source.get("source_url")) for source in sources
+                ),
                 "fresh_source_count": sum(
                     1 for source in sources if source["fresh"]
                 ),

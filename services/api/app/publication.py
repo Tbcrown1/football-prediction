@@ -305,10 +305,7 @@ def publish_eligible_forecasts(
     selected: list[dict[str, Any]] = []
     totals: dict[str, int] = {}
     for match_date in sorted({record["match_date"] for record in safe_records}):
-        existing = [
-            item for item in _records_for_match_date(connection, match_date)
-            if item.get("policy_version") == POLICY_VERSION
-        ]
+        existing = _records_for_match_date(connection, match_date)
         taken_ids = {item.get("match_id") for item in existing}
         taken_teams = set().union(*(_team_keys(item) for item in existing))
         slots = daily_limit - len(taken_ids)
@@ -432,18 +429,8 @@ def list_published_forecasts_for_match_date(
     initialize_publications(connection)
     date.fromisoformat(match_date)
     limit = max(1, min(int(limit), DAILY_LIMIT))
-    records = _records_for_match_date(connection, match_date)
-    # Once a date has picks from the current policy, older uncapped records for
-    # that date are no longer shown.
-    ranked = [r for r in records if r.get("policy_version") == POLICY_VERSION]
-
-    safe = _safe_public_records(ranked or records)
-    latest_by_match: dict[str, dict[str, Any]] = {}
-    for record in sorted(
-        safe, key=lambda item: str(item.get("published_at") or ""), reverse=True
-    ):
-        latest_by_match.setdefault(str(record["match_id"]), record)
-    result = list(latest_by_match.values())
+    # Records from earlier versions stay on the board and count toward the ten.
+    result = _safe_public_records(_records_for_match_date(connection, match_date))
     result.sort(key=lambda item: (
         -float(item.get("confidence") or max(item["forecast"][key] for key in OUTCOMES)),
         str(item.get("competition") or "").casefold(),
@@ -485,7 +472,14 @@ def _safe_public_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key = (str(record["match_id"]), str(record["forecast_date"]))
         latest_by_fixture.setdefault(key, record)
 
-    eligible = list(latest_by_fixture.values())
+    # A match published on two different days keeps what the public saw first.
+    first_by_match: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in sorted(
+        latest_by_fixture.values(), key=lambda item: item["forecast_date"]
+    ):
+        first_by_match.setdefault((str(record["match_id"]), record["match_date"]), record)
+
+    eligible = list(first_by_match.values())
     appearances: dict[tuple[str, str, str], int] = {}
     for record in eligible:
         competition = str(record.get("competition") or "").strip().casefold()
